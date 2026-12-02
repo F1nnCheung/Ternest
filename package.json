@@ -1,0 +1,89 @@
+{
+  "name": "ternest",
+  "version": "0.11.0",
+  "private": true,
+  "description": "Local-first SSH client with encrypted folder sync",
+  "author": "Ternest contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/F1nnCheung/Ternest.git"
+  },
+  "homepage": "https://github.com/F1nnCheung/Ternest#readme",
+  "bugs": {
+    "url": "https://github.com/F1nnCheung/Ternest/issues"
+  },
+  "license": "MIT",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "postinstall": "node scripts/vendor.cjs",
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "check": "node scripts/check.cjs",
+    "check:release": "node scripts/release-audit.cjs",
+    "test:e2e": "node scripts/smoke.cjs",
+    "test:ssh": "node scripts/ssh-security.cjs",
+    "test:sftp": "node scripts/sftp-smoke.cjs",
+    "test:ui": "node scripts/ui-review.cjs",
+    "test:local": "node scripts/local-smoke.cjs",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "test:workspace": "node scripts/workspace-smoke.cjs",
+    "test:workbench": "node scripts/sftp-workbench.cjs",
+    "test:forwarding": "node scripts/forwarding-smoke.cjs",
+    "test:settings": "node scripts/settings-smoke.cjs",
+    "test:directories": "node scripts/directory-smoke.cjs"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.12",
+    "lucide": "^1.85.0"
+  },
+  "build": {
+    "appId": "io.github.F1nnCheung.Ternest",
+    "productName": "Ternest",
+    "asar": true,
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/node-pty/prebuilds/**/*",
+      "node_modules/node-pty/third_party/**/*"
+    ],
+    "files": [
+      "electron/**/*",
+      "lib/**/*",
+      "ui/**/*",
+      "package.json",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
+      "!node_modules/cpu-features/**/*",
+      "!node_modules/node-pty/prebuilds/**/*.pdb",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

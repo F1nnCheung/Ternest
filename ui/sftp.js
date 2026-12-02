@@ -1,0 +1,481 @@
+const fileViews = new Map();
+const fileTransfers = new Map();
+let fileDrag = null;
+let pendingFileRender = false;
+let filePointerActive = false;
+let activeFileSide = 'local';
+const fileJobs = [];
+let startingFileJobs = 0;
+const activeFileJobs = new Set();
+const startingFileJobMap = new Map();
+function enqueueFileJobs(id, side, sources, destination) {
+  if (!destination) throw new Error(t('请先打开目标文件夹'));
+  if (sources.length + fileJobs.length + startingFileJobs > 5000) throw new Error(t('等待传输的项目过多'));
+  for (const source of sources) {
+    const jobId = crypto.randomUUID();
+    const job = { id, side, source, destination, jobId };
+    fileJobs.push(job);
+    fileTransfers.set(jobId, { transferId: jobId, sessionId: id, direction: side === 'local' ? 'upload' : 'download', name: source.split(/[\\/]/).filter(Boolean).at(-1), state: 'queued', bytes: 0, total: 0 });
+  }
+  fileView(id).transfersOpen = true;
+  if (state.view === 'sftp' && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+  renderFileTransfers(); drainFileJobs();
+}
+function drainFileJobs() {
+  while (state.status?.unlocked && fileJobs.length && startingFileJobs + activeFileJobs.size < 3) {
+    const job = fileJobs.shift();
+    startingFileJobs++; startingFileJobMap.set(job.jobId, job);
+    transferEntry(job.id, job.side, job.source, job.destination).then(async result => {
+      fileTransfers.delete(job.jobId);
+      if (job.canceled) await call('sftpCancel', { id: job.id, transferId: result.transferId });
+      const progress = fileTransfers.get(result.transferId);
+      if (!progress || progress.state === 'running') activeFileJobs.add(result.transferId);
+    }).catch(error => {
+      if (!state.status?.unlocked && !job.canceled) fileJobs.unshift(job);
+      else {
+        fileTransfers.set(job.jobId, { ...fileTransfers.get(job.jobId), state: job.canceled ? 'canceled' : 'failed', error: error.message });
+        if (!job.canceled && state.status?.unlocked) toast(error.message);
+      }
+    }).finally(() => { startingFileJobs--; startingFileJobMap.delete(job.jobId); renderFileTransfers(); drainFileJobs(); });
+  }
+}
+function fileSelection(view) {
+  if (!view.selectedPaths) view.selectedPaths = new Set(view.selectedPath ? [view.selectedPath] : []);
+  return view.selectedPaths;
+}
+function selectedFiles(view) { const selection = fileSelection(view); return visibleFiles(view).filter(({ entry }) => selection.has(entry.path)); }
+function fileView(id) {
+  if (!fileViews.has(id)) fileViews.set(id, { listing: null, loading: false, error: '', revision: 0, transfersOpen: false, query: '', showHidden: false, selectedPath: '', local: { listing: null, loading: false, error: '', revision: 0, query: '', showHidden: false, selectedPath: '' } });
+  return fileViews.get(id);
+}
+function fileSize(bytes) {
+  if (!Number.isFinite(bytes)) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1024; let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+function fileAction(label, action, index = '', side = 'remote', compact = false, disabled = false) {
+  const icons = { hosts: 'server', terminal: 'terminal', parent: 'arrow-up', refresh: 'refresh-cw', mkdir: 'folder-plus', upload: 'upload', uploadFolder: 'folder-up', download: 'download', rename: 'pencil', remove: 'trash-2', choose: 'folder-open', open: 'external-link', transfer: side === 'local' ? 'arrow-right' : 'arrow-left' };
+  return `<button type="button" class="button${compact ? ' file-icon-action' : ''}" data-file-action="${action}" data-side="${side}" data-index="${index}" aria-label="${label}" title="${label}" data-tooltip="${disabled ? t('请先选择文件或文件夹') : label}" ${disabled ? 'disabled' : ''}>${icons[action] ? icon(icons[action]) : ''}${compact ? '' : label}</button>`;
+}
+function visibleFiles(view) {
+  const query = (view.query || '').trim().toLocaleLowerCase(window.ternestI18n.language);
+  return (view.listing?.entries || []).map((entry, index) => ({ entry, index })).filter(({ entry }) => (view.showHidden || !(entry.hidden || entry.name.startsWith('.'))) && (!query || entry.name.toLocaleLowerCase(window.ternestI18n.language).includes(query)));
+}
+function fileKind(entry) {
+  if (entry.type === 'directory') return t('文件夹');
+  if (entry.type === 'symlink') return t('符号链接');
+  if (entry.type !== 'file') return t('特殊文件');
+  const extension = entry.name.match(/\.([^./]+)$/)?.[1];
+  return extension && extension.length <= 12 ? `${extension.toUpperCase()} ${t('文件')}` : t('文件');
+}
+function fileDate(seconds) {
+  if (!Number.isFinite(seconds)) return '—';
+  const date = new Date(seconds * 1000);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(window.ternestI18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+}
+function fileCount(view) {
+  if (view.loading) return t('正在读取目录…');
+  if (!view.listing) return t('等待加载');
+  return `${visibleFiles(view).length} / ${view.listing.total} ${t('个项目')}${selectedFiles(view).length ? ` · ${t('已选')} ${selectedFiles(view).length}` : ''}${view.listing.truncated ? t(' · 显示前 5000 项') : ''}`;
+}
+function fileSelectionActions(side, view) {
+  const selected = selectedFiles(view);
+  const index = selected[0]?.index ?? '';
+  const transferable = selected.length && selected.every(({ entry }) => ['file', 'directory'].includes(entry.type));
+  return fileAction(side === 'local' ? t('上传到右侧') : t('下载到左侧'), 'transfer', index, side, true, !transferable || view.loading) + (side === 'remote' ? fileAction(t('重命名'), 'rename', index, side, true, selected.length !== 1 || view.loading) + fileAction(t('删除'), 'remove', index, side, true, !selected.length || view.loading) : '');
+}
+function fileRows(side, view) {
+  const listing = view.listing;
+  const parent = listing ? `<tr class="file-parent-row"><td colspan="4"><button class="file-parent" data-file-action="parent" data-side="${side}" aria-label="${t('返回上级目录')}" title="${t('返回上级目录')}" ${view.loading || listing.parent === listing.path ? 'disabled' : ''}>${icon('arrow-up')}<span>..</span></button></td></tr>` : '';
+  const items = visibleFiles(view);
+  const rows = items.map(({ entry, index }) => {
+    const transferable = ['file', 'directory'].includes(entry.type);
+    return `<tr data-entry="${index}" data-side="${side}" class="${fileSelection(view).has(entry.path) ? 'selected' : ''}" tabindex="0" draggable="${transferable && !view.loading}"><td><div class="file-entry-name"><input type="checkbox" data-file-check="${side}" data-index="${index}" aria-label="${t('选择')} ${escape(entry.name)}" ${fileSelection(view).has(entry.path) ? 'checked' : ''}><button class="file-name" data-file-action="select" data-side="${side}" data-index="${index}" title="${escape(entry.name)}"><span class="file-type">${icon(entry.type === 'directory' ? 'folder' : entry.type === 'symlink' ? 'file-symlink' : 'file')}</span><span>${escape(entry.name)}</span></button></div></td><td class="file-modified" title="${escape(fileDate(entry.modified))}">${escape(fileDate(entry.modified))}</td><td class="file-kind" title="${escape(fileKind(entry))}">${escape(fileKind(entry))}</td><td class="file-bytes" title="${entry.type === 'directory' ? '' : `${entry.size ?? '—'} B`}">${entry.type === 'directory' ? '—' : fileSize(entry.size)}</td></tr>`;
+  }).join('');
+  const empty = `<tr><td colspan="4" class="file-empty">${view.loading ? t('正在读取…') : view.error ? t('请检查路径或目录权限后刷新') : view.query ? t('没有匹配的文件或文件夹') : t('当前没有可显示的项目')}</td></tr>`;
+  return parent + (rows || empty);
+}
+function updateFileRows(side) {
+  const root = fileView(state.activeSession);
+  const view = side === 'local' ? root.local : root;
+  const pane = content.querySelector(`[data-pane="${side}"]`);
+  if (!pane) return;
+  pane.querySelector('tbody').innerHTML = fileRows(side, view);
+  pane.querySelector('.file-item-count').textContent = fileCount(view);
+  const actions = pane.querySelector('.file-selection-actions');
+  actions.innerHTML = fileSelectionActions(side, view); actions.hidden = !selectedFiles(view).length;
+}
+function updateFileSelection(side) {
+  const root = fileView(state.activeSession);
+  const view = side === 'local' ? root.local : root;
+  const pane = content.querySelector(`[data-pane="${side}"]`);
+  if (!pane) return;
+  for (const row of pane.querySelectorAll('tr[data-entry]')) {
+    const selected = fileSelection(view).has(view.listing?.entries[Number(row.dataset.entry)]?.path);
+    row.classList.toggle('selected', selected); row.querySelector('[data-file-check]').checked = selected;
+  }
+  const all = pane.querySelector('[data-file-all]');
+  const count = selectedFiles(view).length;
+  all.checked = count > 0 && count === visibleFiles(view).length;
+  all.indeterminate = count > 0 && !all.checked;
+  pane.querySelector('.file-item-count').textContent = fileCount(view);
+  const actions = pane.querySelector('.file-selection-actions');
+  actions.innerHTML = fileSelectionActions(side, view); actions.hidden = !count;
+}
+function filePane(side, view) {
+  const local = side === 'local';
+  const listing = view.listing;
+  return `<section class="file-pane" data-pane="${side}" aria-label="${local ? t('本机文件') : t('服务器文件')}">
+    <div class="file-pane-title"><strong>${icon(local ? 'hard-drive' : 'server')}${local ? t('本机') : t('服务器')}</strong><div><div class="file-selection-actions" ${selectedFiles(view).length ? '' : 'hidden'}>${fileSelectionActions(side, view)}</div><label class="file-search ${view.query ? 'has-query' : ''}">${icon('search')}<input type="search" data-file-search="${side}" aria-label="${local ? t('搜索本机文件和文件夹') : t('搜索服务器文件和文件夹')}" placeholder="${t('搜索当前目录')}" title="${t('按名称搜索当前目录，不搜索子目录')}" value="${escape(view.query)}" spellcheck="false"></label>${fileAction(t('新建文件夹'), 'mkdir', '', side, true)}<button type="button" class="button file-icon-action" data-file-action="hidden" data-side="${side}" aria-pressed="${view.showHidden}" aria-label="${view.showHidden ? t('不显示隐藏文件和文件夹') : t('显示隐藏文件和文件夹')}" title="${view.showHidden ? t('不显示隐藏文件和文件夹') : t('显示隐藏文件和文件夹')}">${icon(view.showHidden ? 'eye-off' : 'eye')}</button>${fileAction(local ? t('刷新本机') : t('刷新'), 'refresh', '', side, true)}</div></div>
+    <form class="file-pathbar" id="${local ? 'local' : 'file'}-path-form">${fileAction(local ? t('本机上一级') : t('上一级'), 'parent', '', side, true)}<input id="${local ? 'local' : 'file'}-path" aria-label="${local ? t('本机目录') : t('远程目录')}" value="${escape(listing?.path || (local ? '' : '.'))}" spellcheck="false" ${view.loading ? 'disabled' : ''}><button class="button" type="submit" aria-label="${local ? t('前往本机目录') : t('前往')}" title="${local ? t('前往本机目录') : t('前往')}" ${view.loading ? 'disabled' : ''}>${t('前往')}</button></form>
+    ${local && listing?.roots.length > 1 ? `<label class="file-drives">${t('磁盘')}<select id="local-drive">${listing.roots.map(root => `<option ${listing.path.toLowerCase().startsWith(root.toLowerCase()) ? 'selected' : ''}>${escape(root)}</option>`).join('')}</select></label>` : ''}
+    <p class="form-error ${local ? 'local-error' : 'file-error'}" role="alert">${escape(view.error)}</p>
+    <div class="file-table-wrap" aria-busy="${view.loading}"><table class="file-table"><colgroup><col class="file-column-name"><col class="file-column-date"><col class="file-column-kind"><col class="file-column-size"></colgroup><thead><tr><th><label class="file-select-all"><input type="checkbox" data-file-all="${side}" aria-label="${t('全选')}" title="${t('全选当前可见项目')}">${t('名称')}</label></th><th>${t('更新时间')}</th><th>${t('文件类型')}</th><th>${t('大小')}</th></tr></thead><tbody>${fileRows(side, view)}</tbody></table></div>
+    <div class="file-pane-footer"><span class="file-item-count">${fileCount(view)}</span><span>${local ? t('拖至右侧上传 →') : t('← 拖至左侧下载')}</span></div>
+  </section>`;
+}
+function renderSftp() {
+  if (!state.status?.unlocked) return;
+  if (fileDrag || filePointerActive) { pendingFileRender = true; return; }
+  closeFileMenu();
+  pendingFileRender = false;
+  setHeading(t('文件传输'), t('SFTP 文件'));
+  const available = [...state.sessions].filter(([, session]) => session.connected && session.kind !== 'local');
+  if (!available.some(([id]) => id === state.activeSession)) state.activeSession = available[0]?.[0] || null;
+  updateChrome();
+  if (!state.activeSession) {
+    content.innerHTML = h`<div class="empty"><div class="empty-illustration">${icon('folder')}</div><div><h2>先连接一台服务器</h2><p>SFTP 使用现有 SSH 连接与指纹校验。连接后即可浏览目录和传输文件。</p>${fileAction(t('查看主机'), 'hosts')}</div></div>`;
+    return;
+  }
+  const id = state.activeSession;
+  const view = fileView(id);
+  const session = state.sessions.get(id);
+  state.sessions.get(id).workspaceView = 'sftp';
+  content.innerHTML = h`<section class="file-workspace" aria-label="SFTP 文件管理">
+    <div class="file-panes">${filePane('local', view.local)}${filePane('remote', view)}</div>
+    <details class="file-transfer-panel" ${view.transfersOpen ? 'open' : ''}><summary class="file-transfer-heading">${icon('download')}<span>传输记录</span><span id="transfer-summary"></span><span class="chevron">${icon('chevron-up')}</span></summary><div id="file-transfers"></div></details>
+    <p class="list-footnote">同名目标会停止传输 · 符号链接不参与传输 · 文件内容不参与保险库同步</p></section>`;
+  $('.file-transfer-panel').ontoggle = event => { if (event.target.isConnected) view.transfersOpen = event.target.open; };
+  for (const side of ['local', 'remote']) {
+    const paneView = side === 'local' ? view.local : view;
+    const scroller = content.querySelector(`[data-pane="${side}"] .file-table-wrap`);
+    scroller.scrollTop = paneView.scrollTop || 0; scroller.scrollLeft = paneView.scrollLeft || 0;
+    scroller.onscroll = event => { if (event.target.isConnected) { paneView.scrollTop = scroller.scrollTop; paneView.scrollLeft = scroller.scrollLeft; } };
+    $(`#${side === 'local' ? 'local' : 'file'}-path-form`).onsubmit = event => { event.preventDefault(); loadFileDirectory(side, $(`#${side === 'local' ? 'local' : 'file'}-path`).value); };
+    content.querySelector(`[data-file-search="${side}"]`).oninput = event => {
+      const paneView = side === 'local' ? view.local : view;
+      paneView.query = event.target.value;
+      event.target.closest('.file-search').classList.toggle('has-query', Boolean(event.target.value));
+      fileSelection(paneView).clear(); paneView.selectedPath = '';
+      paneView.scrollTop = 0;
+      scroller.scrollTop = 0;
+      updateFileRows(side);
+      updateFileSelection(side);
+    };
+  }
+  if ($('#local-drive')) $('#local-drive').onchange = event => loadFileDirectory('local', event.target.value);
+  bindFileDrag(id);
+  updateFileSelection('local'); updateFileSelection('remote');
+  renderFileTransfers();
+  if (!view.loading && !view.error && (!view.listing || (session.followTerminalDirectory && session.terminalDirectory && session.terminalDirectory !== view.listing.path))) loadFileDirectory('remote', session.followTerminalDirectory && session.terminalDirectory || '.', id, 'terminal');
+  if (!view.local.listing && !view.local.loading && !view.local.error) loadFileDirectory('local', undefined, id);
+  for (const side of ['local', 'remote']) {
+    const paneView = side === 'local' ? view.local : view;
+    if (paneView.dirty && !paneView.loading) { paneView.dirty = false; loadFileDirectory(side, paneView.listing?.path, id); }
+  }
+}
+async function loadFileDirectory(side, directory, id = state.activeSession, source = 'sftp') {
+  if (!id) return;
+  const root = fileView(id);
+  const view = side === 'local' ? root.local : root;
+  const changedDirectory = directory !== view.listing?.path;
+  if (side === 'remote' && source === 'sftp' && changedDirectory) state.sessions.get(id).followTerminalDirectory = false;
+  view.requestedPath = directory;
+  const revision = ++view.revision;
+  view.loading = true; view.error = '';
+  if (state.view === 'sftp' && state.activeSession === id) {
+    const pane = content.querySelector(`[data-pane="${side}"]`);
+    if (view.listing && pane) {
+      pane.querySelector('.file-table-wrap').setAttribute('aria-busy', 'true');
+      pane.querySelectorAll('.file-pathbar input, .file-pathbar button').forEach(element => { element.disabled = true; });
+    } else renderSftp();
+  }
+  try {
+    view.directoryRequest = call(side === 'local' ? 'localList' : 'sftpList', { id, path: directory });
+    const listing = await view.directoryRequest;
+    if (view.revision === revision) {
+      if (changedDirectory && listing.path !== view.listing?.path) { view.query = ''; view.selectedPath = ''; fileSelection(view).clear(); view.scrollTop = 0; view.scrollLeft = 0; }
+      view.listing = listing;
+    }
+  } catch (error) {
+    if (view.revision === revision) view.error = h`无法读取目录：${error.message}`;
+  } finally {
+    if (view.revision === revision) {
+      view.loading = false; view.directoryRequest = null;
+      if (state.view === 'sftp' && state.activeSession === id && state.status?.unlocked) renderSftp();
+    }
+  }
+}
+function loadRemoteDirectory(directory) { return loadFileDirectory('remote', directory); }
+async function transferEntry(id, side, source, destination) {
+  if (!destination) throw new Error(t('请先打开目标文件夹'));
+  return call(side === 'local' ? 'sftpUploadPath' : 'sftpDownloadTo', { id, path: side === 'local' ? destination : source, localPath: side === 'local' ? source : destination });
+}
+function bindFileDrag(id) {
+  for (const pane of content.querySelectorAll('[data-pane]')) {
+    const side = pane.dataset.pane;
+    pane.ondragstart = event => {
+      const row = event.target.closest('tr[data-entry]');
+      const root = fileView(id);
+      const view = side === 'local' ? root.local : root;
+      const entry = view.listing?.entries[Number(row?.dataset.entry)];
+      if (!entry || view.loading || !['directory', 'file'].includes(entry.type)) { event.preventDefault(); return; }
+      if (!fileSelection(view).has(entry.path)) { fileSelection(view).clear(); fileSelection(view).add(entry.path); view.selectedPath = entry.path; updateFileSelection(side); }
+      const selected = selectedFiles(view);
+      if (selected.some(item => !['file', 'directory'].includes(item.entry.type))) { event.preventDefault(); toast(t('不支持传输符号链接或特殊文件')); return; }
+      fileDrag = { id, side, path: entry.path, paths: selected.map(item => item.entry.path) };
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('application/x-ternest-file', 'transfer');
+      event.dataTransfer.setData('text/plain', entry.name);
+    };
+    pane.ondragover = event => {
+      const internal = fileDrag?.id === id && fileDrag.side !== side;
+      const external = side === 'remote' && [...event.dataTransfer.types].includes('Files');
+      const root = fileView(id);
+      const view = side === 'local' ? root.local : root;
+      if ((!internal && !external) || !view.listing) return;
+      event.preventDefault(); event.dataTransfer.dropEffect = 'copy';
+      pane.classList.add('drop-active');
+      pane.querySelectorAll('.drop-folder').forEach(row => row.classList.remove('drop-folder'));
+      const row = event.target.closest('tr[data-entry]');
+      if (view.listing.entries[Number(row?.dataset.entry)]?.type === 'directory') row.classList.add('drop-folder');
+    };
+    pane.ondragleave = event => { if (!pane.contains(event.relatedTarget)) pane.classList.remove('drop-active'); };
+    pane.ondrop = event => {
+      event.preventDefault();
+      pane.classList.remove('drop-active');
+      pane.querySelectorAll('.drop-folder').forEach(row => row.classList.remove('drop-folder'));
+      const root = fileView(id);
+      const view = side === 'local' ? root.local : root;
+      if (!view.listing) return;
+      const row = event.target.closest('tr[data-entry]');
+      const folder = view.listing.entries[Number(row?.dataset.entry)];
+      const destination = folder?.type === 'directory' ? folder.path : view.listing.path;
+      const drag = fileDrag;
+      fileDrag = null;
+      filePointerActive = false;
+      if (drag?.id === id && drag.side !== side) { try { enqueueFileJobs(id, drag.side, drag.paths, destination); } catch (error) { toast(error.message); } }
+      else if (side === 'remote' && event.dataTransfer.files.length) {
+        const paths = [...event.dataTransfer.files].map(file => window.ternest.filePath(file)).filter(Boolean);
+        try { enqueueFileJobs(id, 'local', paths, destination); } catch (error) { toast(error.message); }
+      }
+    };
+    pane.ondragend = () => {
+      fileDrag = null;
+      filePointerActive = false;
+      content.querySelectorAll('.drop-active, .drop-folder').forEach(node => node.classList.remove('drop-active', 'drop-folder'));
+      if (pendingFileRender && state.view === 'sftp') renderSftp();
+    };
+  }
+}
+function renderFileTransfers() {
+  const element = $('#file-transfers'); if (!element) return;
+  const transfers = [...fileTransfers.values()].filter(item => item.sessionId === state.activeSession).reverse();
+  const running = transfers.filter(item => ['running', 'queued'].includes(item.state)).length;
+  const failed = transfers.filter(item => item.state === 'failed').length;
+  $('#transfer-summary').textContent = running ? h`${running} 个传输中` : failed ? h`${failed} 个失败 · ${transfers.length} 条记录` : transfers.length ? h`${transfers.length} 条记录` : t('尚无传输');
+  element.innerHTML = transfers.length ? transfers.map(item => {
+    const active = ['running', 'queued'].includes(item.state);
+    const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : item.state === 'completed' ? 100 : 0;
+    const label = { queued: t('等待中'), running: `${percent}%`, completed: t('已完成'), failed: t('失败'), canceled: t('已取消') }[item.state];
+    return `<div class="file-transfer"><div class="file-transfer-details"><strong>${icon(item.direction === 'upload' ? 'upload' : 'download')}<span>${item.direction === 'upload' ? t('上传') : t('下载')} ${escape(item.name)}</span></strong><span>${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}${item.error ? ` · ${escape(item.error)}` : ''}</span>${active ? h`<progress value="${percent}" max="100" aria-label="${escape(item.name)} 的传输进度"></progress>` : ''}</div><span class="${item.state === 'failed' ? 'danger' : ''}">${label}</span>${active ? h`<button class="button" data-file-action="cancel" data-transfer="${item.transferId}">取消</button>` : ''}</div>`;
+  }).join('') : t('<p class="file-transfer-empty">本次会话还没有传输文件。</p>');
+}
+async function handleFileAction(action, element) {
+  if (action === 'hosts') return setView('hosts');
+  if (action === 'terminal') return setView('terminal');
+  const id = state.activeSession;
+  if (!id || !state.sessions.get(id)?.connected) throw new Error(t('SSH 会话已断开，请重新连接'));
+  const root = fileView(id);
+  const side = element.dataset.side || 'remote';
+  const view = side === 'local' ? root.local : root;
+  if (action === 'cancel') {
+    const position = fileJobs.findIndex(job => job.jobId === element.dataset.transfer);
+    if (position !== -1) { fileJobs.splice(position, 1); fileTransfers.get(element.dataset.transfer).state = 'canceled'; renderFileTransfers(); return; }
+    const starting = startingFileJobMap.get(element.dataset.transfer);
+    if (starting) { starting.canceled = true; return; }
+    return call('sftpCancel', { id, transferId: element.dataset.transfer });
+  }
+  if (action === 'hidden') { view.showHidden = !view.showHidden; fileSelection(view).clear(); view.selectedPath = ''; renderSftp(); return; }
+  if (action === 'refresh') return loadFileDirectory(side, view.listing?.path);
+  if (!view.listing || view.loading) throw new Error(t('请先等待读取目录完成'));
+  if (action === 'parent') return loadFileDirectory(side, view.listing.parent);
+  if (action === 'transfer') return enqueueFileJobs(id, side, selectedFiles(view).map(item => item.entry.path), side === 'local' ? root.listing?.path : root.local.listing?.path);
+  if (action === 'remove') {
+    const selected = selectedFiles(view);
+    if (!selected.length || !(await modal({ title: t('删除选中项目？'), body: `${selected.length} ${t('个项目')}\n${t('仅删除文件和空文件夹，删除无法撤销。')}`, accept: t('删除') })).accepted) return;
+    const failures = [];
+    for (const { entry } of selected) {
+      if (!state.status?.unlocked) { view.dirty = true; break; }
+      try { await call('sftpRemove', { id, path: entry.path }); fileSelection(view).delete(entry.path); } catch (error) { failures.push(`${entry.name}: ${error.message}`); }
+    }
+    if (state.status?.unlocked) { await loadFileDirectory(side, view.listing.path); if (failures.length) toast(failures.join(' · ')); }
+    return;
+  }
+  if (action === 'mkdir') {
+    const result = await modal({ title: t('新建文件夹'), body: h`在 ${view.listing.path} 中创建文件夹。`, input: true, inputType: 'text', inputLabel: t('文件夹名称'), accept: t('创建') });
+    if (!result.accepted) return;
+    await call(side === 'local' ? 'localMkdir' : 'sftpMkdir', { id, path: view.listing.path, name: result.value });
+  } else {
+    const entry = view.listing.entries[Number(element.dataset.index)];
+    if (!entry) return;
+    if (action === 'browse') return loadFileDirectory(side, entry.path);
+    if (action === 'rename') {
+      const result = await modal({ title: t('重命名'), body: entry.path, input: true, inputType: 'text', inputValue: entry.name, inputLabel: t('新名称'), accept: t('重命名') });
+      if (!result.accepted) return;
+      await call('sftpRename', { id, path: entry.path, name: result.value });
+    }
+  }
+  if (state.activeSession === id) await loadFileDirectory(side, view.listing.path);
+}
+document.addEventListener('click', event => {
+  const element = event.target.closest('[data-file-action]');
+  if (element) {
+    closeFileMenu();
+    if (element.dataset.fileAction === 'select') { selectFileRow(element.closest('tr[data-entry]'), event); return; }
+    if (!element.disabled) handleFileAction(element.dataset.fileAction, element).catch(error => toast(error.message));
+  } else {
+    closeFileMenu();
+    const row = event.target.closest('tr[data-entry]');
+    if (row && state.view === 'sftp' && !event.target.closest('input')) selectFileRow(row, event);
+  }
+});
+function selectFileRow(row, options = {}) {
+  const root = fileView(state.activeSession);
+  const view = row.dataset.side === 'local' ? root.local : root;
+  const path = view.listing?.entries[Number(row.dataset.entry)]?.path;
+  if (!path) return;
+  const selection = fileSelection(view);
+  activeFileSide = row.dataset.side;
+  if (options.preserve && selection.has(path)) return updateFileSelection(row.dataset.side);
+  if (options.shiftKey && view.selectedPath) {
+    const visible = visibleFiles(view).map(item => item.entry.path);
+    const start = visible.indexOf(view.selectedPath), end = visible.indexOf(path);
+    if (!options.ctrlKey && !options.metaKey) selection.clear();
+    if (start !== -1 && end !== -1) for (const item of visible.slice(Math.min(start, end), Math.max(start, end) + 1)) selection.add(item);
+    else selection.add(path);
+  } else if (options.ctrlKey || options.metaKey) {
+    if (selection.has(path)) selection.delete(path); else selection.add(path);
+    view.selectedPath = path;
+  } else { selection.clear(); selection.add(path); view.selectedPath = path; }
+  updateFileSelection(row.dataset.side);
+}
+function selectAllFiles(side, checked = true) {
+  const root = fileView(state.activeSession), view = side === 'local' ? root.local : root;
+  view.selectedPaths = new Set(checked ? visibleFiles(view).map(item => item.entry.path) : []);
+  view.selectedPath = checked ? visibleFiles(view)[0]?.entry.path || '' : '';
+  activeFileSide = side; updateFileSelection(side);
+}
+document.addEventListener('change', event => {
+  if (event.target.matches('[data-file-all]')) selectAllFiles(event.target.dataset.fileAll, event.target.checked);
+  if (event.target.matches('[data-file-check]')) {
+    const side = event.target.dataset.fileCheck;
+    const root = fileView(state.activeSession), view = side === 'local' ? root.local : root;
+    const entry = view.listing?.entries[Number(event.target.dataset.index)];
+    if (!entry) return;
+    if (event.target.checked) fileSelection(view).add(entry.path); else fileSelection(view).delete(entry.path);
+    view.selectedPath = entry.path; activeFileSide = side; updateFileSelection(side);
+  }
+});
+function closeFileMenu() { document.querySelector('.file-context-menu')?.remove(); }
+function openFileMenu(row, left, top) {
+  if (!state.status?.unlocked) return;
+  closeFileMenu();
+  selectFileRow(row, { preserve: true });
+  const root = fileView(state.activeSession);
+  const view = row.dataset.side === 'local' ? root.local : root;
+  const menu = document.createElement('div');
+  menu.className = 'file-context-menu'; menu.setAttribute('role', 'menu');
+  menu.innerHTML = fileSelectionActions(row.dataset.side, view).replaceAll('file-icon-action', '').replaceAll('type="button"', 'type="button" role="menuitem"');
+  for (const button of menu.querySelectorAll('button')) button.insertAdjacentText('beforeend', button.getAttribute('aria-label'));
+  document.body.append(menu);
+  menu.style.left = `${Math.max(8, Math.min(left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(top, innerHeight - menu.offsetHeight - 8))}px`;
+  menu.querySelector('button:not(:disabled)')?.focus();
+}
+document.addEventListener('contextmenu', event => {
+  const row = event.target.closest('tr[data-entry]');
+  if (row && state.view === 'sftp') { event.preventDefault(); openFileMenu(row, event.clientX, event.clientY); }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeFileMenu();
+  if (state.view === 'sftp' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && !event.target.closest('input:not([type=checkbox]), textarea, select')) {
+    event.preventDefault(); selectAllFiles(event.target.closest('[data-pane]')?.dataset.pane || activeFileSide); return;
+  }
+  const row = event.target.closest('tr[data-entry]');
+  if (row && event.key === 'Enter' && (event.target === row || event.target.closest('.file-name'))) {
+    event.preventDefault();
+    const view = row.dataset.side === 'local' ? fileView(state.activeSession).local : fileView(state.activeSession);
+    const entry = view.listing.entries[Number(row.dataset.entry)];
+    if (entry.type === 'directory') loadFileDirectory(row.dataset.side, entry.path);
+    else handleFileAction('transfer', row.querySelector('.file-name')).catch(error => toast(error.message));
+    return;
+  }
+  if (row && ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) {
+    event.preventDefault(); const bounds = row.getBoundingClientRect(); openFileMenu(row, bounds.left + 16, bounds.top + bounds.height);
+  }
+});
+document.addEventListener('dblclick', event => {
+  const row = event.target.closest('tr[data-entry]');
+  if (!row || event.target.closest('input')) return;
+  const view = row.dataset.side === 'local' ? fileView(state.activeSession).local : fileView(state.activeSession);
+  if (view.loading) return;
+  const entry = view.listing.entries[Number(row.dataset.entry)];
+  if (entry.type === 'directory') loadFileDirectory(row.dataset.side, entry.path);
+  else handleFileAction('transfer', row.querySelector('.file-name')).catch(error => toast(error.message));
+});
+document.addEventListener('pointerdown', event => {
+  const pane = event.target.closest('[data-pane]'); if (pane) activeFileSide = pane.dataset.pane;
+  if (event.target.closest('.file-pane tr[draggable=true]')) filePointerActive = true;
+});
+function releaseFilePointer() {
+  filePointerActive = false;
+  requestAnimationFrame(() => { if (pendingFileRender && !fileDrag && state.view === 'sftp') renderSftp(); });
+}
+document.addEventListener('pointerup', releaseFilePointer);
+document.addEventListener('pointercancel', releaseFilePointer);
+document.addEventListener('dragover', event => event.preventDefault());
+document.addEventListener('drop', event => event.preventDefault());
+window.ternest.subscribe(message => {
+  if (message.event === 'transfer') {
+    if (message.state !== 'running') activeFileJobs.delete(message.transferId);
+    const firstUpdate = !fileTransfers.has(message.transferId);
+    fileTransfers.set(message.transferId, { ...message, sessionId: message.id });
+    if (firstUpdate) {
+      fileView(message.id).transfersOpen = true;
+      if (state.view === 'sftp' && state.activeSession === message.id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+    }
+    const finished = [...fileTransfers].filter(([, item]) => !['running', 'queued'].includes(item.state));
+    while (finished.length > 30) fileTransfers.delete(finished.shift()[0]);
+    renderFileTransfers();
+    if (message.state === 'completed') {
+      if (state.status?.unlocked) toast(h`${message.name} ${message.direction === 'upload' ? t('上传') : t('下载')}完成`);
+      const side = message.direction === 'upload' ? 'remote' : 'local';
+      const root = fileView(message.id);
+      const view = side === 'local' ? root.local : root;
+      if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === message.id) loadFileDirectory(side, view.listing?.path, message.id);
+      else view.dirty = true;
+    }
+    drainFileJobs();
+  }
+  if (message.event === 'disconnected') {
+    for (let index = fileJobs.length - 1; index >= 0; index--) if (fileJobs[index].id === message.id) { const [job] = fileJobs.splice(index, 1); fileTransfers.set(job.jobId, { ...fileTransfers.get(job.jobId), state: 'failed', error: t('SSH 会话已断开') }); }
+  }
+  if (message.event === 'disconnected' && state.view === 'sftp') renderSftp();
+  if (message.event === 'locked') { closeFileMenu(); fileDrag = null; filePointerActive = false; pendingFileRender = false; }
+});
+window.addEventListener('ternest-unlocked', drainFileJobs);

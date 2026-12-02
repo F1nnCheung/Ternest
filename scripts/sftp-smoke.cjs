@@ -1,0 +1,98 @@
+const { _electron: electron, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { startSftpServer } = require('../test/helpers/sftp-server.cjs');
+
+async function main() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-ui-'));
+  const server = await startSftpServer({ slowReadMs: 10 });
+  const bytes = crypto.randomBytes(128 * 1024 + 33);
+  const localFile = path.join(root, '中文-upload.bin');
+  const downloaded = path.join(root, 'renamed.bin');
+  await fs.writeFile(localFile, bytes);
+  await fs.writeFile(path.join(server.home, 'readme.txt'), 'Ternest SFTP');
+  await fs.mkdir(path.join(server.home, 'documents'));
+  let app;
+  const errors = [];
+  try {
+    const profile = path.join(root, 'profile');
+    app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${profile}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: profile }, timeout: 60000 });
+    const page = await app.firstWindow();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.waitForSelector('#unlock-form');
+    async function call(action, payload) {
+      const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    }
+    await call('create', { password: 'correct horse battery staple' });
+    await call('save', { type: 'host', value: { name: 'SFTP 本机验证', address: '127.0.0.1', port: server.port, username: 'tester', auth: 'password', password: 'sftp-test-password' } });
+    await page.reload();
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '信任并连接', exact: true }).click();
+    await expect(page.locator('.terminal-status')).toContainText('SSH 连接已建立');
+    await page.locator('#workspace-mode [data-action="open-sftp"]').click();
+    await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(2);
+    await page.locator('#local-path').fill(root);
+    await page.getByRole('button', { name: '前往本机目录', exact: true }).click();
+    await expect(page.locator('#local-path')).toHaveValue(await fs.realpath(root));
+    await expect(page.locator('#file-path')).toHaveValue('/home');
+    await expect(page.locator('.file-transfer-panel')).not.toHaveAttribute('open', '');
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '新建文件夹', exact: true }).click();
+    await page.locator('#modal-input').fill('新的文件夹');
+    await page.getByRole('button', { name: '创建', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(3);
+    await page.locator('[data-pane=remote] .file-name').filter({ hasText: '新的文件夹' }).dblclick();
+    await expect(page.locator('#file-path')).toHaveValue(path.posix.join('/home', '新的文件夹'));
+    await page.getByRole('button', { name: '上一级', exact: true }).click();
+    await expect(page.locator('#file-path')).toHaveValue('/home');
+    await app.evaluate(({ dialog }, filename) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] }); }, localFile);
+    await page.locator('[data-pane=local] .file-name').filter({ hasText: path.basename(localFile) }).click();
+    await page.getByRole('button', { name: '上传到右侧', exact: true }).click();
+    await expect(page.locator('.file-transfer')).toContainText('已完成');
+    await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(4);
+    await expect(page.locator('.file-transfer-panel')).toHaveAttribute('open', '');
+    await page.locator('.file-transfer-heading').click();
+    await expect(page.locator('.file-transfer-panel')).not.toHaveAttribute('open', '');
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(4);
+    await expect(page.locator('.file-transfer-panel')).not.toHaveAttribute('open', '');
+    await page.locator('.file-transfer-heading').click();
+    await expect(page.locator('.file-transfer')).toContainText('已完成');
+    if (!(await fs.readFile(path.join(server.home, path.basename(localFile)))).equals(bytes)) throw new Error('Uploaded bytes differ');
+    const uploadedRow = page.locator('[data-pane=remote] .file-table tbody tr').filter({ hasText: path.basename(localFile) });
+    await uploadedRow.locator('.file-name').click();
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '重命名', exact: true }).click();
+    await page.locator('#modal-input').fill('renamed.bin');
+    await page.locator('dialog').getByRole('button', { name: '重命名', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' })).toBeVisible();
+    await app.evaluate(({ dialog }, filename) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename }); }, downloaded);
+    await page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' }).click();
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '下载到左侧', exact: true }).click();
+    await expect.poll(async () => fs.readFile(downloaded).then(data => data.equals(bytes)).catch(() => false)).toBe(true);
+    await page.getByRole('button', { name: '上传到右侧', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(5);
+    await page.getByRole('button', { name: '上传到右侧', exact: true }).click();
+    await expect(page.locator('#toast')).toContainText('同名文件已存在');
+    await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
+    await page.screenshot({ path: path.join(__dirname, '../artifacts/sftp.png'), scale: 'css' });
+    await page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' }).click();
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
+    await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' })).toHaveCount(0);
+    await page.locator('#file-path').fill('/missing');
+    await page.getByRole('button', { name: '前往', exact: true }).click();
+    await expect(page.locator('.file-error')).toContainText('无法读取目录');
+    if (server.authentications() !== 1) throw new Error('SFTP did not reuse SSH authentication');
+    await page.locator('#lock-button').click();
+    await expect(page.locator('#unlock-form')).toBeVisible();
+    if (errors.length) throw new Error(errors.join('; '));
+    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload rejection', 'delete confirmation', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
+  } finally {
+    if (app) await app.close();
+    await server.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

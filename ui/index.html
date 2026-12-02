@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Ternest</title>
+  <script src="./theme.js"></script>
+  <script src="./i18n.js"></script>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./vendor/xterm.css">
+</head>
+<body>
+  <header class="window-titlebar"><span>Ternest</span></header>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" data-icon="terminal"></span><div class="brand-name"><strong>Ternest</strong><small>服务器工作台</small></div></div>
+      <p class="nav-caption">工作空间</p>
+      <nav id="nav" aria-label="主导航">
+        <button class="nav-item active" data-view="hosts" title="所有主机" aria-label="所有主机"><span data-icon="server"></span><span class="nav-label">所有主机</span><b id="host-count">0</b></button>
+        <button class="nav-item" data-view="favorites" title="收藏" aria-label="收藏"><span data-icon="star"></span><span class="nav-label">收藏</span></button>
+        <button class="nav-item" data-view="forwards" title="端口转发" aria-label="端口转发"><span data-icon="network"></span><span class="nav-label">端口转发</span></button>
+        <button class="nav-item" data-view="keys" title="密钥" aria-label="密钥"><span data-icon="key-round"></span><span class="nav-label">密钥</span></button>
+        <button class="nav-item" data-view="snippets" title="命令片段" aria-label="命令片段"><span data-icon="square-terminal"></span><span class="nav-label">命令片段</span></button>
+        <button class="nav-item" id="local-terminal-nav" data-action="local-terminal" title="本机终端" aria-label="本机终端"><span data-icon="terminal"></span><span class="nav-label">本机终端</span></button>
+      </nav>
+      <section class="session-section" aria-label="会话列表"><h2 class="nav-caption">会话<span id="session-count">0</span></h2><div class="session-nav" id="session-nav"></div></section>
+      <div class="sidebar-bottom"><div class="vault-caption"><span data-icon="shield-check"></span><div><strong>本地保险库</strong><div class="sync-label"><span class="status-dot" id="vault-dot"></span><span id="sync-state">保险库已锁定</span></div></div></div><button class="nav-item" data-view="sync" title="设置" aria-label="设置"><span data-icon="settings-2"></span><span class="nav-label">设置</span></button></div>
+    </aside>
+    <main class="workspace">
+      <div class="workspace-tabbar" id="workspace-tabbar"><div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="工作区页签"></div><div id="workspace-mode" class="workspace-mode" role="group" aria-label="会话视图"></div><button class="icon-button tabbar-local" id="local-terminal-button" data-action="local-terminal" title="打开本机终端" aria-label="打开本机终端"><span data-icon="square-terminal"></span></button><button class="icon-button" id="lock-button" title="锁定工作台" aria-label="锁定工作台"><span data-icon="lock-keyhole"></span></button></div>
+      <header class="topbar"><div class="page-heading"><p class="eyebrow" id="view-eyebrow">工作空间</p><h1 id="view-title">所有主机</h1></div><div class="top-actions"><div class="search"><span data-icon="search"></span><input id="search" placeholder="搜索主机、地址或分组" aria-label="搜索"><kbd>/</kbd></div><button class="button primary" id="new-button"><span data-icon="plus"></span>新建主机</button></div></header>
+      <section id="content" class="content"></section>
+      <footer class="statusbar"><span id="workspace-status">保险库已锁定</span><span id="connection-status">尚无连接</span></footer>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="./vendor/xterm.js"></script>
+  <script src="./vendor/addon-fit.js"></script>
+  <script src="./vendor/icons.js"></script>
+  <script src="./renderer.js"></script>
+  <script src="./sftp.js"></script>
+  <script src="./forwards.js"></script>
+  <script src="./tooltips.js"></script>
+</body>
+</html>

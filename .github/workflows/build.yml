@@ -1,0 +1,52 @@
+name: Build desktop apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            command: npm run dist:win -- --x64
+          - os: macos-15
+            command: npm run dist:mac -- --arm64
+          - os: macos-15-intel
+            command: npm run dist:mac -- --x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: npm run check
+      - run: npm run test:e2e
+      - run: npm run test:ssh
+      - run: npm run test:sftp
+      - run: npm run test:ui
+      - run: npm run test:workspace
+      - run: npm run test:workbench
+      - run: npm run test:forwarding
+      - run: npm run test:settings
+      - run: npm run test:directories
+      - run: npm run test:local
+      - run: ${{ matrix.command }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ternest-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
