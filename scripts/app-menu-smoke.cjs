@@ -80,6 +80,14 @@ async function main() {
           return {sameRow:settings.top>=caption.top&&settings.bottom<=caption.bottom,separate:settings.left>=caption.right,overflow:node.scrollWidth>node.clientWidth};
         });
         expect(layout).toEqual({sameRow:true,separate:true,overflow:false});
+        const settingsStyle = await page.locator('.sidebar-settings').evaluate(node => { const style = getComputedStyle(node); return { background: style.backgroundColor, borderWidth: style.borderTopWidth, radius: style.borderRadius }; });
+        const backgroundAlpha = settingsStyle.background.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1];
+        expect(Number(backgroundAlpha || 0)).toBeLessThanOrEqual(0.05);
+        expect(settingsStyle.borderWidth).toBe('0px');
+        expect(settingsStyle.radius).toBe('6px');
+        await page.locator('.sidebar-settings').hover();
+        const hoverBackground = await page.locator('.sidebar-settings').evaluate(node => getComputedStyle(node).backgroundColor);
+        expect(hoverBackground).not.toMatch(/transparent|rgba\([^)]*, 0\)$/);
       }
     }
     await page.locator('.sidebar-settings').click();
