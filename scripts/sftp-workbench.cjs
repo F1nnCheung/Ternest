@@ -197,7 +197,7 @@ async function main() {
     await left.locator('[data-file-search]').fill('');
     await left.locator('[data-file-all]').check();
     await left.getByRole('button', { name: '上传到右侧', exact: true }).click();
-    await expect.poll(() => fs.readdir(path.join(server.home, 'batch-target')).then(names => names.filter(name => !name.startsWith('.harbor-')).length), { timeout: 30000 }).toBe(9);
+    await expect.poll(() => fs.readdir(path.join(server.home, 'batch-target')).then(names => names.filter(name => !name.startsWith('.ternest-')).length), { timeout: 30000 }).toBe(9);
     await expect(right.locator('.file-name')).toHaveCount(9);
     expect(await fs.readdir(path.join(server.home, 'batch-target'))).not.toContain('.excluded.txt');
     await page.locator('#local-path').fill(downloads);
@@ -214,7 +214,7 @@ async function main() {
     await page.locator('#vault-password').fill('correct horse battery staple');
     await page.getByRole('button', { name: '解锁保险库', exact: true }).click();
     await expect(page.locator('.file-panes')).toBeVisible();
-    await expect.poll(() => fs.readdir(downloads).then(names => names.filter(name => !name.startsWith('.harbor-')).length), { timeout: 30000 }).toBe(9);
+    await expect.poll(() => fs.readdir(downloads).then(names => names.filter(name => !name.startsWith('.ternest-')).length), { timeout: 30000 }).toBe(9);
     for (let index = 0; index < 8; index++) expect(await fs.readFile(path.join(downloads, `file-${index}.bin`))).toEqual(Buffer.alloc(512 * 1024, index + 1));
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../artifacts/sftp-workbench.png'), scale: 'css' });

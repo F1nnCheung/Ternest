@@ -30,13 +30,21 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm test
       - run: npm run check
+      - name: Check native macOS VPN helper without privileges
+        if: runner.os == 'macOS'
+        run: npm run test:mac-vpn
+      - name: Check Windows VPN helper lifecycle without elevation
+        if: runner.os == 'Windows'
+        run: powershell -NoProfile -NonInteractive -File test/helpers/windows-vpn-helper.test.ps1
       - run: npm run test:e2e
       - run: npm run test:ssh
       - run: npm run test:sftp
       - run: npm run test:ui
       - run: npm run test:workspace
       - run: npm run test:workbench
+      - run: npm run test:sftp-conflicts
       - run: npm run test:forwarding
+      - run: npm run test:vpn
       - run: npm run test:settings
       - run: npm run test:directories
       - run: npm run test:local

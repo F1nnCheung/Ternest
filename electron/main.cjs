@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell, nativeTheme, Menu, session: electronSession } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell, clipboard, nativeTheme, Menu, session: electronSession } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
@@ -14,35 +14,48 @@ const { PortForwarder } = require('../lib/forwarding.cjs');
 const { Preferences, WorkspacePolicy } = require('../lib/preferences.cjs');
 const { ShellWorkspace, detectShell } = require('../lib/shell-workspace.cjs');
 const { configurationDirectory } = require('../lib/config-directory.cjs');
+const { vpnProfile, vpnCredentials, vpnRuntimes, VpnConnection } = require('../lib/vpn.cjs');
+const { manageMacHelper } = require('../lib/mac-vpn.cjs');
+const { manualVpnProfile } = require('../lib/vpn-manual.cjs');
+const macVpnSystemHelperEnabled = require('../package.json').ternestFeatures?.macVpnSystemHelper === true;
 
 let windowRef;
 let vault;
 let queue = Promise.resolve();
 let preferences;
 let workspacePolicy;
+let vpn;
+let vpnImportDraft;
+const vpnSessionCredentials = new Map();
+let quitting = false;
 let interfaceLanguage = 'zh-CN';
-function navigateFromMenu(view) {
+let lastLocalBell = 0;
+function navigateFromMenu(view, section) {
   if (!windowRef) createWindow();
   if (windowRef.isMinimized()) windowRef.restore();
   windowRef.show(); windowRef.focus();
-  if (windowRef.webContents.isLoadingMainFrame()) windowRef.webContents.once('did-finish-load', () => send({ event: 'navigate', view }));
-  else send({ event: 'navigate', view });
+  if (windowRef.webContents.isLoadingMainFrame()) windowRef.webContents.once('did-finish-load', () => send({ event: 'navigate', view, section }));
+  else send({ event: 'navigate', view, section });
 }
 function installApplicationMenu() {
   const english = interfaceLanguage === 'en';
+  const vpnSupport = process.platform === 'darwin' ? english ? 'macOS VPN connections require separately installed engines.' : 'macOS VPN 连接需独立安装连接引擎。' : process.platform === 'win32' ? english ? 'Windows VPN connections require separately installed engines and drivers.' : 'Windows VPN 连接需独立安装连接引擎及驱动。' : english ? 'VPN connections are not supported on this platform.' : '当前平台暂不支持 VPN 连接。';
+  app.setAboutPanelOptions({ applicationName: 'Ternest', applicationVersion: app.getVersion(), iconPath: path.join(__dirname, '../ui/assets/app-icon.png'), credits: english ? `SSH / SFTP / TCP forwarding\nVPN: .ovpn (TUN) and WireGuard .conf\n${vpnSupport} No VPN service or provider account login is included.` : `SSH / SFTP / TCP 端口转发\nVPN：.ovpn（TUN）与 WireGuard .conf\n${vpnSupport}不提供 VPN 服务或服务商账号直连。` });
   const settings = { id: 'open-settings', label: english ? 'Settings' : '设置', accelerator: 'CmdOrCtrl+,', click: () => navigateFromMenu('sync') };
   const template = [];
   if (process.platform === 'darwin') template.push({ label: 'Ternest', submenu: [{ role: 'about' }, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] });
   template.push({ label: english ? 'File' : '文件', submenu: [{ label: english ? 'All hosts' : '全部主机', click: () => navigateFromMenu('hosts') }, { id: 'open-sftp-menu', label: english ? 'SFTP Files' : 'SFTP 文件', click: () => navigateFromMenu('sftp') }, { type: 'separator' }, { role: 'close' }] });
   template.push({ role: 'editMenu' });
-  template.push({ id: 'settings-menu', label: english ? 'Settings' : '设置', submenu: [process.platform === 'darwin' ? { id: 'open-settings-menu', label: settings.label, click: settings.click } : settings] });
+  const settingsSections = [['appearance', '外观', 'Appearance'], ['sync', '加密文件同步', 'Encrypted folder sync'], ['security', '锁定工作台', 'Lock workspace'], ['local-terminal', '本机终端', 'Local terminal']];
+  template.push({ id: 'settings-menu', label: english ? 'Settings' : '设置', submenu: settingsSections.map(([section, chinese, translated]) => ({ id: process.platform !== 'darwin' && section === 'appearance' ? 'open-settings' : `settings-${section}`, label: english ? translated : chinese, accelerator: process.platform !== 'darwin' && section === 'appearance' ? settings.accelerator : undefined, click: () => navigateFromMenu('sync', section) })) });
   template.push({ role: 'viewMenu' }, { role: 'windowMenu' });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 const dialogTitles = {
   '从另一台设备恢复加密保险库': 'Restore encrypted vault from another device', '选择本机文件夹': 'Choose local folder', '选择 SSH 私钥': 'Choose SSH private key',
   '选择已由网盘或 Syncthing 同步的文件夹': 'Choose a folder synced by cloud storage or Syncthing', '导出加密保险库': 'Export encrypted vault',
-  '选择上传文件夹': 'Choose folder to upload', '选择上传文件': 'Choose file to upload', '保存下载文件': 'Save downloaded file'
+  '选择上传文件夹': 'Choose folder to upload', '选择上传文件': 'Choose file to upload', '保存下载文件': 'Save downloaded file',
+  '导入 VPN 配置': 'Import VPN profile'
 };
 function openDialog(options) { return dialog.showOpenDialog(windowRef, { ...options, title: interfaceLanguage === 'en' ? dialogTitles[options.title] || options.title : options.title }); }
 function saveDialog(options) { return dialog.showSaveDialog(windowRef, { ...options, title: interfaceLanguage === 'en' ? dialogTitles[options.title] || options.title : options.title }); }
@@ -86,6 +99,7 @@ function closeSession(id) {
   for (const [token, pending] of trusts) if (pending.sessionId === id) { clearTimeout(pending.timer); trusts.delete(token); pending.verify(false); }
 }
 function lock(disconnect = false) {
+  vpnImportDraft = null; vpnSessionCredentials.clear(); vpn?.clearCredentials();
   for (const [id, session] of sessions) if (disconnect || !session.stream) closeSession(id);
   vault.lock(); send({ event: 'locked' }); return { unlocked: false };
 }
@@ -106,7 +120,7 @@ async function action(name, payload = {}) {
   }
   if (name === 'restore') {
     if (await vault.exists()) throw new Error('已有本地保险库，请先解锁');
-    const result = await openDialog({ title: '从另一台设备恢复加密保险库', properties: ['openFile'], filters: [{ name: 'Ternest vault', extensions: ['harbor', 'vault'] }] });
+    const result = await openDialog({ title: '从另一台设备恢复加密保险库', properties: ['openFile'], filters: [{ name: 'Ternest vault', extensions: ['ternest', 'vault'] }, { name: 'All files', extensions: ['*'] }] });
     if (result.canceled) return { exists: false, unlocked: false };
     if (typeof payload.password !== 'string') throw new Error('请输入该保险库的主口令');
     await vault.initialize(payload.password, result.filePaths[0]);
@@ -115,6 +129,81 @@ async function action(name, payload = {}) {
   if (name === 'unlock') { await vault.unlock(payload.password); await synchronize(); for (const session of sessions.values()) session.workspace?.resume(); return publicView(); }
   if (name === 'lock') return lock();
   vault.requireUnlocked();
+  if (['localClipboardRead', 'localClipboardWrite', 'localTerminalBell'].includes(name)) {
+    const session = sessions.get(payload.id);
+    if (!session || session.kind !== 'local' || session.exited) throw new Error('请先打开本机终端');
+    if (name === 'localTerminalBell') {
+      if (preferences.value.localTerminalBell && Date.now() - lastLocalBell >= 150) { lastLocalBell = Date.now(); shell.beep(); }
+      return {};
+    }
+    if (!preferences.value.localTerminalCopyPaste) throw new Error('本机终端复制粘贴设置未开启');
+    if (name === 'localClipboardRead') return { text: clipboard.readText().slice(0, 1024 * 1024) };
+    if (typeof payload.text !== 'string' || payload.text.length > 1024 * 1024) throw new Error('剪贴板文本无效');
+    clipboard.writeText(payload.text); return {};
+  }
+  if (name === 'vpnStatus') return { runtimes: await vpnRuntimes(), connection: vpn.snapshot() };
+  if (name === 'vpnRuntimeHelp') {
+    if (!['ovpn', 'wireguard'].includes(payload?.protocol)) throw new Error('VPN 协议不支持');
+    await shell.openExternal(payload.protocol === 'wireguard' ? 'https://www.wireguard.com/install/' : process.platform === 'win32' ? 'https://openvpn.net/community-downloads/' : 'https://formulae.brew.sh/formula/openvpn'); return {};
+  }
+  if (name === 'vpnImport') {
+    const result = await openDialog({ title: '导入 VPN 配置', properties: ['openFile'], filters: [{ name: 'VPN profiles', extensions: ['ovpn', 'conf'] }] });
+    if (result.canceled) return { canceled: true };
+    const filename = result.filePaths[0];
+    const handle = await fs.open(filename, 'r');
+    let config;
+    try {
+      if ((await handle.stat()).size > 1024 * 1024) throw new Error('VPN 配置超过 1 MB 限制');
+      config = await handle.readFile('utf8');
+    } finally { await handle.close(); }
+    const extension = path.extname(filename).toLowerCase();
+    if (!['.ovpn', '.conf'].includes(extension)) throw new Error('请选择 .ovpn 或 WireGuard .conf 配置');
+    const value = vpnProfile({ name: path.basename(filename, path.extname(filename)), protocol: extension === '.conf' ? 'wireguard' : 'ovpn', config });
+    if (payload.draft) {
+      const token = crypto.randomUUID(); vpnImportDraft = { token, value };
+      return { token, name: value.name, protocol: value.protocol, endpoints: value.endpoints };
+    }
+    return mutation(() => vault.put('vpn', value));
+  }
+  if (name === 'vpnSave') {
+    const existing = payload.id ? vault.find(payload.id, 'vpn') : null;
+    const imported = !payload.id && vpnImportDraft && typeof payload.token === 'string' && vpnImportDraft.token === payload.token ? vpnImportDraft.value : null;
+    const manual = payload.manual === true;
+    if (payload.id && !existing || !existing && !imported && !manual) throw new Error('VPN 配置不存在');
+    if (existing && vpn.snapshot().active && vpn.id === existing.id) throw new Error('请先断开 VPN 再编辑配置');
+    const base = manual ? manualVpnProfile(payload.value) : existing?.value || imported;
+    const credentials = vpnCredentials(payload.value);
+    const password = credentials.savePassword && payload.value.keepPassword && !credentials.password ? existing?.value.password || '' : credentials.password;
+    const value = vpnProfile({ ...base, name: payload.value.name, username: credentials.username, password: credentials.savePassword ? password : '', savePassword: credentials.savePassword });
+    let saved;
+    const result = await mutation(async () => { saved = await vault.put('vpn', value, existing?.id); });
+    if (value.protocol === 'ovpn' && !credentials.savePassword && credentials.password) vpnSessionCredentials.set(saved.id, credentials);
+    else vpnSessionCredentials.delete(saved.id);
+    if (imported) vpnImportDraft = null;
+    return { status: result, id: saved.id };
+  }
+  if (name === 'vpnCancelImport') { vpnImportDraft = null; return {}; }
+  if (name === 'vpnConnect') {
+    const item = vault.find(payload.id, 'vpn');
+    if (!item) throw new Error('VPN 配置不存在');
+    const english = interfaceLanguage === 'en';
+    const authorization = process.platform === 'darwin' ? !macVpnSystemHelperEnabled ? english ? 'Enter your local administrator password in the app dialog when prompted.' : '需要本机管理员密码时，应用会自动弹出输入框。' : english ? 'Enable the system VPN helper in System Settings first. macOS controls administrator authorization and whether Touch ID is offered.' : '请先在系统设置启用 VPN 系统组件。管理员授权及是否提供 Touch ID 由 macOS 决定。' : process.platform === 'win32' ? english ? 'Complete administrator authorization in the Windows UAC dialog.' : '请在 Windows 系统 UAC 弹窗中完成管理员授权。' : english ? 'VPN connections are not supported on this platform.' : '当前平台暂不支持 VPN 连接。';
+    const result = await dialog.showMessageBox(windowRef, { type: 'warning', title: english ? 'Connect VPN' : '连接 VPN', message: english ? 'Allow this VPN profile to change system routes and supported DNS settings?' : '允许此 VPN 配置修改系统网络路由及受支持的 DNS 设置？', detail: english ? `Only use trusted profiles and connection engines. A WireGuard tunnel being enabled does not confirm a peer handshake. ${authorization} Configured VPN credentials are filled automatically; additional terminal input is not saved. Local administrator passwords are never saved.` : `仅使用可信配置和连接引擎。WireGuard 隧道已启用不表示已完成服务器握手。${authorization}已配置的 VPN 凭据会自动填入，授权终端中的额外输入不会保存。本机管理员密码不会保存。`, buttons: english ? ['Cancel', 'Connect'] : ['取消', '连接'], defaultId: 0, cancelId: 0 });
+    if (result.response !== 1) return { canceled: true };
+    const credentials = vpnSessionCredentials.get(item.id) || {};
+    vpnSessionCredentials.delete(item.id);
+    return vpn.connect(item.id, item.value, credentials);
+  }
+  if (name === 'vpnDisconnect') return vpn.disconnect();
+  if (name === 'vpnAuthorize') {
+    if (process.platform !== 'darwin' || macVpnSystemHelperEnabled) throw new Error('管理员授权请求已失效');
+    return vpn.authorize(payload);
+  }
+  if (name === 'vpnMacHelper') {
+    if (process.platform !== 'darwin' || !macVpnSystemHelperEnabled) throw new Error('当前平台暂不支持此操作');
+    if (vpn.snapshot().active) throw new Error('请先断开当前 VPN');
+    return manageMacHelper(payload.action);
+  }
   if (name === 'shellDirectory' || name === 'shellChangeDirectory') {
     const session = sessions.get(payload.id);
     if (!session?.workspace) return { supported: false, path: '', ready: false };
@@ -150,8 +239,19 @@ async function action(name, payload = {}) {
     if (!session?.forwards || !item || session.hostId !== item.value.hostId) throw new Error('请连接规则对应的 SSH 主机');
     return name === 'forwardStart' ? session.forwards.start(item.id, item.value) : session.forwards.stop(item.id);
   }
+  if (name === 'favoriteHost') {
+    if (typeof payload.favorite !== 'boolean') throw new Error('收藏状态无效');
+    const item = vault.find(payload.id, 'host');
+    if (!item) throw new Error('原记录已删除或不存在，请刷新');
+    return mutation(() => vault.put('host', { ...item.value, favorite: payload.favorite }, item.id));
+  }
   if (name === 'save') {
     if (payload.id && !vault.find(payload.id, payload.type)) throw new Error('原记录已删除或不存在，请刷新');
+    if (payload.type === 'vpn') {
+      const item = vault.find(payload.id, 'vpn');
+      if (!item || vpn.snapshot().active && vpn.id === item.id) throw new Error('请先断开 VPN 再编辑配置');
+      return mutation(() => vault.put('vpn', vpnProfile({ ...item.value, name: payload.value?.name }), item.id));
+    }
     if (payload.type === 'host') {
       const value = validation.host(payload.value);
       if (payload.id && !value.password && payload.value.keepPassword) value.password = vault.find(payload.id, 'host').value.password || '';
@@ -160,6 +260,13 @@ async function action(name, payload = {}) {
       return mutation(() => vault.put('host', value, payload.id));
     }
     if (payload.type === 'snippet') return mutation(() => vault.put('snippet', validation.snippet(payload.value), payload.id));
+    if (payload.type === 'key') {
+      const item = vault.find(payload.id, 'key');
+      if (!item) throw new Error('私钥不存在');
+      const name = validation.text(payload.value?.name, '名称');
+      if (!name) throw new Error('请输入密钥名称');
+      return mutation(() => vault.put('key', { ...item.value, name }, item.id));
+    }
     if (payload.type === 'forward') {
       const value = validation.forward(payload.value);
       if (!vault.find(value.hostId, 'host')) throw new Error('请选择已保存的主机');
@@ -169,7 +276,8 @@ async function action(name, payload = {}) {
     throw new Error('记录类型不支持');
   }
   if (name === 'remove') {
-    if (!['host', 'key', 'snippet', 'forward'].includes(payload.type) || !vault.find(payload.id, payload.type)) throw new Error('记录不存在');
+    if (!['host', 'key', 'snippet', 'forward', 'vpn'].includes(payload.type) || !vault.find(payload.id, payload.type)) throw new Error('记录不存在');
+    if (payload.type === 'vpn' && vpn.snapshot().active && vpn.id === payload.id) throw new Error('请先断开 VPN 再删除配置');
     if (payload.type === 'forward') for (const session of sessions.values()) await session.forwards?.stop(payload.id);
     return mutation(() => vault.put(payload.type, {}, payload.id, true));
   }
@@ -182,7 +290,11 @@ async function action(name, payload = {}) {
     if (!/-----BEGIN (?:(?:OPENSSH|RSA|EC|DSA|ENCRYPTED) )?PRIVATE KEY-----/.test(privateKey)) throw new Error('请选择 PEM 或 OpenSSH 格式的私钥');
     const parsed = utils.parseKey(privateKey);
     if (parsed instanceof Error && !/encrypted|passphrase/i.test(parsed.message)) throw new Error('私钥格式无效');
-    return mutation(() => vault.put('key', { name: path.basename(filename).slice(0, 200), privateKey }));
+    const name = validation.text(payload.name || path.basename(filename).slice(0, 200), '名称');
+    if (!name) throw new Error('请输入密钥名称');
+    const publicKey = Array.isArray(parsed) ? parsed[0] : parsed;
+    const fingerprint = publicKey instanceof Error ? '' : `SHA256:${crypto.createHash('sha256').update(publicKey.getPublicSSH()).digest('base64').replace(/=+$/, '')}`;
+    return mutation(() => vault.put('key', { name, privateKey, fingerprint }));
   }
   if (name === 'chooseSync') {
     const result = await openDialog({ title: '选择已由网盘或 Syncthing 同步的文件夹', properties: ['openDirectory', 'createDirectory'] });
@@ -191,7 +303,7 @@ async function action(name, payload = {}) {
   }
   if (name === 'sync') { await synchronize(); return publicView(); }
   if (name === 'export') {
-    const result = await saveDialog({ title: '导出加密保险库', defaultPath: 'ternest-backup.harbor', filters: [{ name: 'Ternest vault', extensions: ['harbor'] }] });
+    const result = await saveDialog({ title: '导出加密保险库', defaultPath: 'ternest-backup.ternest', filters: [{ name: 'Ternest vault', extensions: ['ternest'] }] });
     if (result.canceled) return { canceled: true };
     await vault.export(result.filePath); return { exported: true };
   }
@@ -299,7 +411,7 @@ function connectLocal() {
       session.exited = true;
       session.exitCode = exitCode;
       if (session.attached && sessions.has(id)) { sessions.delete(id); send({ event: 'disconnected', id, exitCode }); }
-    });
+    }, preferences.value.localTerminalType);
     session.local = local.terminal;
     session.title = local.title;
     session.stream = {
@@ -332,8 +444,8 @@ async function sftpAction(name, payload) {
   if (name === 'sftpRename') return files.rename(payload.path, payload.name);
   if (name === 'sftpRemove') return files.remove(payload.path);
   if (name === 'sftpCancel') return files.cancel(payload.transferId);
-  if (name === 'sftpUploadPath') return files.upload(localPath(payload.localPath), payload.path);
-  if (name === 'sftpDownloadTo') return files.downloadTo(payload.path, localPath(payload.localPath));
+  if (name === 'sftpUploadPath') return files.upload(localPath(payload.localPath), payload.path, { collision: payload.collision, conflictToken: payload.conflictToken });
+  if (name === 'sftpDownloadTo') return files.downloadTo(payload.path, localPath(payload.localPath), { collision: payload.collision, conflictToken: payload.conflictToken });
   if (name === 'sftpUpload' || name === 'sftpUploadFolder') {
     const result = await openDialog({ title: name === 'sftpUploadFolder' ? '选择上传文件夹' : '选择上传文件', properties: [name === 'sftpUploadFolder' ? 'openDirectory' : 'openFile'] });
     if (result.canceled) return { canceled: true };
@@ -350,22 +462,29 @@ async function sftpAction(name, payload) {
 }
 
 function createWindow() {
-  windowRef = new BrowserWindow({ width: 1440, height: 900, minWidth: 740, minHeight: 540, backgroundColor: nativeTheme.shouldUseDarkColors ? '#171b21' : '#f7f8fa', title: 'Ternest', titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 9 }, ...(process.platform === 'win32' ? { titleBarOverlay: { color: '#edeff2', symbolColor: '#24282e', height: 32 } } : {}), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
+  windowRef = new BrowserWindow({ width: 1440, height: 900, minWidth: 740, minHeight: 540, icon: path.join(__dirname, '../ui/assets', process.platform === 'win32' ? 'icon.ico' : 'window-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#171b21' : '#f7f8fa', title: 'Ternest', titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 9 }, ...(process.platform === 'win32' ? { titleBarOverlay: { color: '#edeff2', symbolColor: '#24282e', height: 32 } } : {}), webPreferences: { additionalArguments: macVpnSystemHelperEnabled ? ['--ternest-mac-vpn-system-helper'] : [], contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, '../ui/assets/app-icon.png'));
   windowRef.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   windowRef.webContents.on('will-navigate', event => event.preventDefault());
   windowRef.loadFile(entry);
+  windowRef.on('close', event => {
+    if (!vpn?.snapshot().active) return;
+    event.preventDefault();
+    vpn.disconnect().then(() => windowRef?.close()).catch(error => dialog.showErrorBox('VPN', error.message));
+  });
   windowRef.on('closed', () => { lock(true); windowRef = null; });
 }
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
   vault = new Vault(path.join(app.getPath('userData'), 'vault'));
+  vpn = new VpnConnection({ notify: connection => send({ event: 'vpn', ...connection }) });
   preferences = new Preferences(app.getPath('userData'));
   await preferences.load();
   workspacePolicy = new WorkspacePolicy({ preferences: () => preferences.value, unlocked: () => Boolean(vault.key), hasSyncDirectory: () => Boolean(vault.syncDirectory), synchronize: async () => { await synchronize(); send({ event: 'changed' }); }, lock });
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   ipcMain.handle('ternest:action', (event, name, payload) => {
     if (!authorized(event)) return { ok: false, error: '请求来源无效' };
-    if (!['status', 'sync', 'appearance', 'forwardList', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
+    if (!['status', 'sync', 'appearance', 'localTerminalBell', 'forwardList', 'vpnStatus', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
     return enqueue(async () => { try { return { ok: true, data: await action(name, payload) }; } catch (error) { return { ok: false, error: error.message }; } });
   });
   ipcMain.on('ternest:input', (event, id, data) => {
@@ -378,6 +497,14 @@ app.whenReady().then(async () => {
     try { sessions.get(id)?.stream?.setWindow(rows, columns, 0, 0); } catch (error) { send({ event: 'error', id, message: error.message }); closeSession(id); }
   });
   ipcMain.on('ternest:activity', event => { if (authorized(event) && vault.key) workspacePolicy.activity(); });
+  ipcMain.on('ternest:vpn-input', (event, data) => {
+    if (!authorized(event) || !vault.key || typeof data !== 'string' || data.length > 4096) return;
+    workspacePolicy.activity(); vpn.input(data);
+  });
+  ipcMain.on('ternest:vpn-resize', (event, cols, rows) => {
+    if (!authorized(event) || !vault.key || !Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || cols > 500 || rows < 1 || rows > 200) return;
+    vpn.resize(cols, rows);
+  });
   const timer = setInterval(() => enqueue(() => workspacePolicy.tick()).catch(error => console.warn('Workspace policy:', error.message)), 1000);
   timer.unref();
   powerMonitor.on('lock-screen', () => enqueue(() => lock()));
@@ -386,5 +513,12 @@ app.whenReady().then(async () => {
   nativeTheme.on('updated', () => updateWindowAppearance());
   app.on('activate', () => { if (!windowRef) createWindow(); });
 });
-app.on('before-quit', () => { if (vault) lock(true); });
+app.on('before-quit', event => {
+  if (vpn?.snapshot().active && !quitting) {
+    event.preventDefault();
+    vpn.disconnect().then(() => { quitting = true; app.quit(); }).catch(error => dialog.showErrorBox('VPN', error.message));
+    return;
+  }
+  if (vault) lock(true);
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

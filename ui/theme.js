@@ -1,7 +1,7 @@
 (() => {
   const system = matchMedia('(prefers-color-scheme: dark)');
   let preference = 'system';
-  try { preference = localStorage.getItem('ternest-theme') || localStorage.getItem('harbor-theme') || 'system'; } catch {}
+  try { preference = localStorage.getItem('ternest-theme') || 'system'; } catch {}
   if (!['light', 'dark', 'system'].includes(preference)) preference = 'system';
   function apply() {
     document.documentElement.dataset.theme = preference === 'system' ? system.matches ? 'dark' : 'light' : preference;

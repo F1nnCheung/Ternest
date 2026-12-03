@@ -26,6 +26,96 @@ async function setup(context, options) {
   return { server, local, files, client, updates, completed };
 }
 
+test('name conflicts require a bound confirmation before replacing a file', { timeout: 20000 }, async context => {
+  const { server, files, local, completed, updates } = await setup(context);
+  const source = path.join(local, 'report.txt');
+  const target = path.join(server.home, 'report.txt');
+  await fs.writeFile(source, 'new report'); await fs.writeFile(target, 'original');
+  const conflict = await files.upload(source, '/home', { collision: 'ask' });
+  assert.equal(conflict.conflict.canReplace, true);
+  assert.equal(conflict.conflict.destination, '/home/report.txt');
+  assert.equal(updates.length, 0);
+  assert.equal(await fs.readFile(target, 'utf8'), 'original');
+  await assert.rejects(files.upload(source, '/home', { collision: 'replace', conflictToken: 'invalid' }), /确认已失效/);
+  await assert.rejects(files.upload(source, '/home', { collision: 'invalid' }), /处理方式无效/);
+  const replaced = await completed(await files.upload(source, '/home', { collision: 'replace', conflictToken: conflict.conflict.token }));
+  assert.equal(replaced.state, 'completed');
+  assert.equal(await fs.readFile(target, 'utf8'), 'new report');
+  assert.equal((await fs.readdir(server.home)).some(name => name.startsWith('.ternest-')), false);
+  await assert.rejects(files.upload(source, '/home', { collision: 'replace', conflictToken: conflict.conflict.token }), /确认已失效/);
+  const downloadConflict = await files.downloadTo('/home/report.txt', local, { collision: 'ask' });
+  await fs.writeFile(target, 'downloaded report');
+  const downloaded = await completed(await files.downloadTo('/home/report.txt', local, { collision: 'replace', conflictToken: downloadConflict.conflict.token }));
+  assert.equal(downloaded.state, 'completed');
+  assert.equal(await fs.readFile(source, 'utf8'), 'downloaded report');
+});
+
+test('keep both finds available names for files and directories in both directions', { timeout: 20000 }, async context => {
+  const { server, files, local, completed } = await setup(context);
+  await fs.writeFile(path.join(local, 'report.txt'), 'local report');
+  await fs.writeFile(path.join(server.home, 'report.txt'), 'remote report');
+  await fs.writeFile(path.join(server.home, 'report (2).txt'), 'existing copy');
+  const uploaded = await completed(await files.upload(path.join(local, 'report.txt'), '/home', { collision: 'duplicate' }));
+  assert.equal(uploaded.name, 'report (3).txt');
+  assert.equal(await fs.readFile(path.join(server.home, 'report (3).txt'), 'utf8'), 'local report');
+  assert.equal(await fs.readFile(path.join(server.home, 'report.txt'), 'utf8'), 'remote report');
+  assert.equal((await completed(await files.downloadTo('/home/report.txt', local, { collision: 'duplicate' }))).state, 'completed');
+  assert.equal(await fs.readFile(path.join(local, 'report (2).txt'), 'utf8'), 'remote report');
+  await fs.mkdir(path.join(local, '资料')); await fs.mkdir(path.join(server.home, '资料'));
+  await fs.writeFile(path.join(local, '资料', 'child.txt'), 'child');
+  const folderConflict = await files.upload(path.join(local, '资料'), '/home', { collision: 'ask' });
+  assert.equal(folderConflict.conflict.canReplace, false);
+  assert.equal((await completed(await files.upload(path.join(local, '资料'), '/home', { collision: 'duplicate' }))).state, 'completed');
+  assert.equal(await fs.readFile(path.join(server.home, '资料 (2)', 'child.txt'), 'utf8'), 'child');
+  assert.equal((await files.downloadTo('/home/资料 (2)', server.home, { collision: 'ask' })).conflict.canReplace, false);
+  assert.equal((await completed(await files.downloadTo('/home/资料 (2)', local, { collision: 'duplicate' }))).state, 'completed');
+  assert.equal(await fs.readFile(path.join(local, '资料 (2) (2)', 'child.txt'), 'utf8'), 'child');
+});
+
+test('changed destinations are re-confirmed and failed remote replacement restores the original', { timeout: 20000 }, async context => {
+  const { server, files, local, completed } = await setup(context);
+  const source = path.join(local, 'report.txt');
+  const target = path.join(server.home, 'report.txt');
+  await fs.writeFile(source, 'new report'); await fs.writeFile(target, 'original');
+  const first = await files.upload(source, '/home', { collision: 'ask' });
+  await fs.writeFile(target, 'external update with different size');
+  const second = await files.upload(source, '/home', { collision: 'replace', conflictToken: first.conflict.token });
+  assert.ok(second.conflict.token); assert.notEqual(second.conflict.token, first.conflict.token);
+  assert.equal(files.transfers.size, 0);
+  const channel = await files.open(); const originalRename = channel.rename;
+  channel.rename = function(sourcePath, destination, callback) {
+    if (sourcePath.includes('.ternest-upload-') && destination === '/home/report.txt') return callback(new Error('Simulated publish failure'));
+    return originalRename.call(this, sourcePath, destination, callback);
+  };
+  context.after(() => { channel.rename = originalRename; });
+  const result = await completed(await files.upload(source, '/home', { collision: 'replace', conflictToken: second.conflict.token }));
+  assert.equal(result.state, 'failed');
+  assert.equal(await fs.readFile(target, 'utf8'), 'external update with different size');
+  assert.equal((await fs.readdir(server.home)).some(name => name.startsWith('.ternest-')), false);
+});
+
+test('replacement downloads preserve originals on cancellation and refuse a changed destination', { timeout: 20000 }, async context => {
+  const { server, files, local, completed, updates } = await setup(context, { slowReadMs: 15 });
+  const target = path.join(local, 'large.bin');
+  const remoteFile = path.posix.join('/home', path.basename(target));
+  await fs.writeFile(path.join(server.home, 'large.bin'), Buffer.alloc(4 * 1024 * 1024, 19));
+  await fs.writeFile(target, 'original');
+  let confirmation = await files.downloadTo(remoteFile, local, { collision: 'ask' });
+  let transfer = await files.downloadTo(remoteFile, local, { collision: 'replace', conflictToken: confirmation.conflict.token });
+  let done = completed(transfer);
+  while (!updates.some(update => update.transferId === transfer.transferId && update.bytes > 0)) await new Promise(resolve => setTimeout(resolve, 10));
+  files.cancel(transfer.transferId);
+  assert.equal((await done).state, 'canceled');
+  assert.equal(await fs.readFile(target, 'utf8'), 'original');
+  confirmation = await files.downloadTo(remoteFile, local, { collision: 'ask' });
+  transfer = await files.downloadTo(remoteFile, local, { collision: 'replace', conflictToken: confirmation.conflict.token });
+  done = completed(transfer);
+  await fs.writeFile(target, 'external update');
+  assert.equal((await done).state, 'failed');
+  assert.equal(await fs.readFile(target, 'utf8'), 'external update');
+  assert.equal((await fs.readdir(local)).some(name => name.startsWith('.ternest-')), false);
+});
+
 test('SFTP lists Unicode files, navigates directories, renames and removes only empty folders', { timeout: 20000 }, async context => {
   const { server, files } = await setup(context);
   await fs.writeFile(path.join(server.home, '中文 & file.txt'), '测试内容');

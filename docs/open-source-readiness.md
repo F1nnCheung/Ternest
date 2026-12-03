@@ -4,7 +4,7 @@
 
 ## 仓库已准备的材料
 
-- `README.md`：功能、运行、使用、已知限制、测试和打包。
+- `README.md` 与 `README.en.md`：可互相切换的中英文介绍，含当前界面截图、功能、安装、运行、使用、限制、测试和打包。
 - `LICENSE`：项目 MIT 许可证，署名为 Ternest contributors。
 - `THIRD_PARTY_NOTICES.md`：应用主要依赖、图标和 Electron 顶层许可证原文。
 - `CONTRIBUTING.md`、`SECURITY.md`、`PRIVACY.md`、`CHANGELOG.md`。

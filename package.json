@@ -1,7 +1,8 @@
 {
   "name": "ternest",
-  "version": "0.11.0",
+  "version": "1.0.0",
   "private": true,
+  "ternestFeatures": { "macVpnSystemHelper": false },
   "description": "Local-first SSH client with encrypted folder sync",
   "author": "Ternest contributors",
   "repository": {
@@ -20,17 +21,27 @@
     "test": "node --test test/*.test.cjs",
     "check": "node scripts/check.cjs",
     "check:release": "node scripts/release-audit.cjs",
+    "build:site": "node scripts/build-site.cjs",
+    "build:icons": "node scripts/build-icons.cjs",
+    "docs:screenshots": "node scripts/readme-screenshots.cjs",
+    "test:site": "node scripts/site-smoke.cjs",
     "test:e2e": "node scripts/smoke.cjs",
     "test:ssh": "node scripts/ssh-security.cjs",
     "test:sftp": "node scripts/sftp-smoke.cjs",
     "test:ui": "node scripts/ui-review.cjs",
+    "test:library": "node scripts/library-smoke.cjs",
     "test:local": "node scripts/local-smoke.cjs",
     "dist:mac": "electron-builder --mac --publish never",
+    "build:mac-vpn": "node scripts/build-mac-vpn.cjs",
+    "test:mac-vpn": "node scripts/mac-vpn-smoke.cjs",
     "dist:win": "electron-builder --win --publish never",
     "test:workspace": "node scripts/workspace-smoke.cjs",
     "test:workbench": "node scripts/sftp-workbench.cjs",
+    "test:sftp-conflicts": "node scripts/sftp-conflicts.cjs",
     "test:forwarding": "node scripts/forwarding-smoke.cjs",
     "test:settings": "node scripts/settings-smoke.cjs",
+    "test:terminal-settings": "node scripts/terminal-settings-smoke.cjs",
+    "test:vpn": "node scripts/vpn-smoke.cjs",
     "test:directories": "node scripts/directory-smoke.cjs"
   },
   "dependencies": {
@@ -48,11 +59,15 @@
   "build": {
     "appId": "io.github.F1nnCheung.Ternest",
     "productName": "Ternest",
+    "afterSign": "scripts/verify-mac-signature.cjs",
+    "beforePack": "scripts/build-mac-vpn.cjs",
     "asar": true,
     "npmRebuild": false,
     "asarUnpack": [
       "node_modules/node-pty/prebuilds/**/*",
-      "node_modules/node-pty/third_party/**/*"
+      "node_modules/node-pty/third_party/**/*",
+      "lib/wireguard-session.sh",
+      "lib/windows-vpn-session.ps1"
     ],
     "files": [
       "electron/**/*",
@@ -69,21 +84,33 @@
       "output": "dist"
     },
     "mac": {
+      "artifactName": "Ternest-${version}-macOS-${arch}.${ext}",
+      "icon": "ui/assets/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": true,
+      "extraFiles": [{ "from": ".tools/mac-vpn/${arch}/Ternest VPN.app", "to": "Library/LoginItems/Ternest VPN.app" }],
       "category": "public.app-category.developer-tools",
       "target": [
         "dmg"
       ]
     },
     "win": {
+      "icon": "ui/assets/icon.ico",
       "target": [
         "nsis",
         "portable"
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "nsis": {
+      "artifactName": "Ternest-${version}-Windows-${arch}-Setup.${ext}",
+      "installerIcon": "ui/assets/icon.ico",
+      "uninstallerIcon": "ui/assets/icon.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Ternest-${version}-Windows-${arch}-Portable.${ext}"
     }
   }
 }

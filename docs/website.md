@@ -1,0 +1,42 @@
+# 产品介绍与下载网站
+
+网站源码位于 `website/`，包含产品首页和独立下载页。首页使用明亮底色、大号等宽 Ternest 字标、蓝色光标与真实软件截图；下载页按 macOS Apple Silicon、macOS Intel 和 Windows x64 展示安装包。
+
+## 构建与预览
+
+```sh
+npm run build:site
+python3 -m http.server 4173 --bind 127.0.0.1 --directory artifacts/site
+```
+
+Windows 可将第二行的 `python3` 换成 `py`。访问 `http://127.0.0.1:4173/`；下载页为 `downloads.html`。构建只使用 Node.js 标准库，不需要安装网站框架。输出位于忽略目录 `artifacts/site/`，包含截图、项目许可及第三方声明，可部署到普通静态托管服务。不要把本地 `dist/` 构建目录作为网站上传。
+
+## 版本与下载链接
+
+页面通过公开 GitHub API 读取 `F1nnCheung/Ternest` 仓库的正式 Release，排除草稿和预发布版本。首页提供最新版本入口与当前存在的平台直链；下载页显示该版本安装包，Windows 安装版和免安装版分别提供，未上传的平台明确提示缺失。历史列表支持加载更早的版本。
+
+下载链接仅接受本仓库 GitHub Release 的附件地址；页面不会拼出并不存在的文件地址，也不会展示其他来源的附件。版本名和远端字段作为文本处理，不执行发布说明中的 HTML。读取失败时显示 GitHub 发布页入口和重试按钮。
+
+网站读取 GitHub 的公开正式 Release；首个正式版本为 `v1.0.0`。在 GitHub 发布 `.dmg`、`.exe` 附件后，网站刷新即可显示下载链接，无需修改页面。本地 `dist/` 内的文件不会自动公开。发布时同时附上 `SHA256SUMS.txt` 及更新说明；页面中的“发布说明”入口可用于查阅校验值。当前文件名识别规则与桌面打包配置一致：macOS 的 ARM 包名称包含 `arm64`；Windows 安装版名称包含 `Setup`。
+
+安装包统一采用 `Ternest-版本号-系统-架构` 命名，例如 `Ternest-1.0.0-macOS-x64.dmg`（Intel）、`Ternest-1.0.0-macOS-arm64.dmg`（Apple Silicon）。Windows 进一步区分 `Ternest-1.0.0-Windows-x64-Setup.exe`（安装版）和 `Ternest-1.0.0-Windows-x64-Portable.exe`（免安装版）。以后版本与架构由构建配置自动填入。
+
+## GitHub Pages 部署
+
+1. 将网站源码及工作流推送到仓库。
+2. 在仓库 Settings → Pages 中将 Source 设为 GitHub Actions。
+3. 将相关文件推送到 `main` 后自动运行 `Deploy product website`，也可在 Actions 中手动触发。
+
+工作流为 `.github/workflows/site.yml`，监听 `main` 分支的网站源码、品牌资源、文档截图、构建脚本、README、许可证及工作流本身的变更。构建任务在 Node.js 24 环境执行 `node scripts/build-site.cjs`，上传静态站点附件；部署任务依赖构建成功，通过 `actions/deploy-pages` 发布。只有部署任务拥有 Pages 写入和 OIDC 权限。手动入口保留，可在初次设置 Pages 后直接运行。
+
+未配置自定义域名时，预期地址为 `https://f1nncheung.github.io/Ternest/`；是否上线以工作流输出为准。工作流不会创建 Release 或上传本地安装包。本地编辑尚未推送时，不会触发远端部署。
+
+## 验证
+
+```sh
+npm run test:site
+```
+
+桌面测试使用隔离的 Electron 窗口和本机临时服务器，验证 1440px 与 390px 布局、图片与本地链接、公开版本为空、缺少芯片版本、Windows 两类下载、历史分页、非本仓库附件拒绝、网络错误重试以及键盘跳过导航。Release 响应由测试提供，不上传或下载真实安装包。检查截图位于 `artifacts/site-review/`。
+
+网站截图与中文 README 共用 `docs/images/hosts.png`，通过 `npm run docs:screenshots` 更新。独立英文 README 使用相应英文截图，两个 README 顶部提供语言切换。截图域名为 `example.com`，不包含真实用户连接。浏览器会直接请求 GitHub 公开 API；网站不设置账号、统计脚本或浏览器持久化存储。

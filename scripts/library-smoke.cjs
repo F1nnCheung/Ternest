@@ -1,0 +1,174 @@
+const { _electron: electron, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { utils } = require('ssh2');
+const { Vault } = require('../lib/vault.cjs');
+
+async function main() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-library-ui-'));
+  const output = path.join(__dirname, '../artifacts/library');
+  await fs.mkdir(output, { recursive: true });
+  const password = 'correct horse battery staple';
+  const privateKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
+  const filename = path.join(root, 'test-key.pem');
+  const encryptedFile = path.join(root, 'encrypted-key.pem');
+  const openSshFile = path.join(root, 'openssh-key');
+  await fs.writeFile(filename, privateKey);
+  await fs.writeFile(encryptedFile, crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'test passphrase' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey);
+  await fs.writeFile(openSshFile, utils.generateKeyPairSync('ed25519').private);
+  const errors = [];
+  let app;
+  try {
+    app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root, ZDOTDIR: root }, timeout: 60000 });
+    const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
+    await page.waitForSelector('#unlock-form');
+    async function call(action, payload) {
+      const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    }
+    async function chooseFile(file) {
+      await app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => selected ? { canceled: false, filePaths: [selected] } : { canceled: true, filePaths: [] }; }, file);
+    }
+    async function checkOverflow() { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
+    await call('create', { password }); await page.reload();
+    await page.locator('[data-view=keys]').click();
+    await expect(page.locator('#hosts-tab')).toHaveText('密钥');
+    await expect(page.locator('.empty h2')).toHaveText('导入第一把 SSH 私钥');
+    await expect(page.locator('.library-table, .library-inspector')).toHaveCount(0);
+    await page.screenshot({ path: path.join(output, 'keys-empty.png'), scale: 'css' });
+    await page.locator('.empty [data-library-action=new]').click();
+    await expect(page.locator('#key-form')).toBeVisible();
+    await expect(page.locator('.search')).toBeHidden();
+    await page.locator('#key-name').fill('Production <key>');
+    await chooseFile(null);
+    await page.locator('#key-form [type=submit]').click();
+    await expect(page.locator('#key-name')).toHaveValue('Production <key>');
+    await expect(page.locator('#key-form [type=submit]')).toBeEnabled();
+    const invalidFile = path.join(root, 'invalid.txt'); await fs.writeFile(invalidFile, 'not a key');
+    await chooseFile(invalidFile); await page.locator('#key-form [type=submit]').click();
+    await expect(page.locator('#library-error')).toContainText('PEM');
+    await chooseFile(filename); await page.locator('#key-form [type=submit]').click();
+    await expect(page.locator('#key-form')).toHaveCount(0);
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText('Production <key>');
+    const imported = (await call('status')).records.find(item => item.type === 'key');
+    expect(imported.value.fingerprint).toMatch(/^SHA256:/);
+    expect(imported.value.privateKey).toBeUndefined();
+    expect(await page.locator('#content').textContent()).not.toContain(privateKey);
+    expect(await fs.readFile(path.join(root, 'vault/local.vault'), 'utf8')).not.toContain(privateKey);
+    await call('save', { type: 'host', value: { name: 'Linked server', address: '127.0.0.1', port: 22, username: 'test', auth: 'key', keyId: imported.id } });
+    await expect(page.locator('.library-inspector')).toContainText('Linked server');
+    await page.locator('.library-inspector [data-library-action=edit]').click();
+    await page.locator('#key-name').fill('Renamed key');
+    await page.locator('#key-form [type=submit]').click();
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText('Renamed key');
+    expect((await call('status')).records.find(item => item.type === 'host').value.keyId).toBe(imported.id);
+    await call('save', { type: 'key', id: imported.id, value: { name: 'Renamed key', privateKey: 'must not replace', fingerprint: 'must not replace' } });
+    const snapshot = new Vault(path.join(root, 'vault')); await snapshot.unlock(password);
+    expect(snapshot.find(imported.id, 'key').value.privateKey).toBe(privateKey);
+    expect(snapshot.find(imported.id, 'key').value.fingerprint).toBe(imported.value.fingerprint); snapshot.lock();
+    for (const file of [encryptedFile, openSshFile]) {
+      await page.locator('#new-button').click(); await chooseFile(file);
+      await page.locator('#key-form [type=submit]').click();
+      await expect(page.locator('#key-form')).toHaveCount(0);
+    }
+    await expect(page.locator('.library-row')).toHaveCount(3);
+    await page.locator('.library-row').filter({ hasText: 'encrypted-key.pem' }).click();
+    await expect(page.locator('.library-inspector')).toContainText('未记录指纹');
+    const names = await page.locator('.library-row .host-label').allTextContents();
+    await page.locator('.library-row').first().click(); await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText(names[1]);
+    await page.keyboard.press('/'); await expect(page.locator('#search')).toBeFocused();
+    await page.locator('#search').fill(imported.value.fingerprint);
+    await expect(page.locator('.library-row')).toHaveCount(1);
+    await page.locator('#search').fill('missing key');
+    await expect(page.locator('.empty h2')).toHaveText('没有匹配的密钥');
+    await page.locator('#search').press('Escape');
+    await page.locator('.library-row').filter({ hasText: 'Renamed key' }).click();
+    await page.evaluate(() => window.ternestI18n.set('en'));
+    await expect(page.locator('#hosts-tab')).toHaveText('Keys');
+    await expect(page.locator('#search')).toHaveAttribute('placeholder', 'Search keys by name or fingerprint');
+    await expect(page.locator('.library-inspector')).toHaveAttribute('aria-label', 'Key details');
+    await page.evaluate(() => window.ternestI18n.set('zh-CN'));
+    await page.screenshot({ path: path.join(output, 'keys.png'), scale: 'css' });
+    await page.locator('[data-view=snippets]').click();
+    await expect(page.locator('#hosts-tab')).toHaveText('命令片段');
+    await expect(page.locator('.empty h2')).toHaveText('添加第一条命令片段');
+    await page.screenshot({ path: path.join(output, 'snippets-empty.png'), scale: 'css' });
+    await page.locator('#new-button').click();
+    await page.locator('#snippet-name').fill('Disk <check>');
+    await page.locator('#snippet-command').fill('df -h\nprintf "<safe>"');
+    await page.evaluate(() => window.ternestI18n.set('en'));
+    await expect(page.locator('#snippet-name')).toHaveValue('Disk <check>');
+    await expect(page.locator('#view-title')).toHaveText('New snippet');
+    await page.evaluate(() => window.ternestI18n.set('zh-CN'));
+    await page.locator('#snippet-form [type=submit]').click();
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText('Disk <check>');
+    await expect(page.locator('.library-command')).toHaveText('df -h\nprintf "<safe>"');
+    await expect(page.locator('.library-inspector [data-action=insert-snippet]')).toBeDisabled();
+    await page.locator('.library-inspector [data-library-action=edit]').click();
+    await page.locator('#snippet-name').fill('Changed name');
+    await page.locator('[data-library-action=cancel]').click();
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText('Disk <check>');
+    await page.locator('.library-inspector [data-library-action=edit]').click();
+    await page.locator('#snippet-name').fill('Disk updated');
+    await page.locator('#snippet-command').fill('df -h\nprintf "<updated>"');
+    await call('save', { type: 'snippet', value: { name: 'Other snippet', command: 'whoami' } });
+    await expect(page.locator('#snippet-name')).toHaveValue('Disk updated');
+    await page.locator('#lock-button').click();
+    await expect(page.locator('#unlock-form')).toBeVisible();
+    await expect(page.locator('#snippet-command')).toHaveCount(0);
+    await page.locator('#vault-password').fill(password); await page.locator('#unlock-form [type=submit]').click();
+    await expect(page.locator('#snippet-name')).toHaveValue('Disk updated');
+    await page.locator('#snippet-form [type=submit]').click();
+    await expect(page.locator('.library-inspector .inspector-title')).toHaveText('Disk updated');
+    await page.locator('#search').fill('<updated>');
+    await expect(page.locator('.library-row')).toHaveCount(1);
+    await page.locator('#search').press('Escape');
+    await page.screenshot({ path: path.join(output, 'snippets.png'), scale: 'css' });
+    await page.evaluate(() => window.ternestTheme.set('dark'));
+    await page.screenshot({ path: path.join(output, 'snippets-dark.png'), scale: 'css' });
+    await page.evaluate(() => window.ternestTheme.set('light'));
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 700));
+    await checkOverflow(); await expect(page.locator('.library-inspector')).toBeVisible();
+    await page.locator('.library-inspector [data-library-action=edit]').click(); await checkOverflow();
+    await page.screenshot({ path: path.join(output, 'snippet-form-740.png'), scale: 'css' });
+    await page.locator('[data-library-action=cancel]').click();
+    await page.locator('[data-view=keys]').click(); await checkOverflow();
+    await expect(page.locator('.library-inspector')).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
+    await page.locator('[data-view=snippets]').click();
+    await page.locator('#local-terminal-button').click();
+    await expect(page.locator('.terminal-status')).toContainText('本机终端已启动');
+    await page.locator('#hosts-tab').click();
+    await expect(page.locator('.library-workspace')).toHaveAttribute('data-library', 'snippets');
+    await page.locator('.library-row').filter({ hasText: 'Disk updated' }).click();
+    await page.locator('.library-inspector [data-action=insert-snippet]').click();
+    await expect(page.locator('dialog')).toContainText('插入多行命令');
+    await page.locator('dialog [value=cancel]').click();
+    await expect(page.locator('.library-workspace')).toBeVisible();
+    await page.locator('.library-inspector [data-action=insert-snippet]').click();
+    await page.locator('dialog [value=accept]').click();
+    await expect(page.locator('.terminal-shell')).toBeVisible();
+    await expect(page.locator('#toast')).toContainText('命令已插入');
+    await page.locator('#hosts-tab').click();
+    for (const name of ['Disk updated', 'Other snippet']) {
+      await page.locator('.library-row').filter({ hasText: name }).getByRole('button', { name: '删除', exact: true }).click();
+      await page.locator('dialog [value=accept]').click();
+      await expect(page.locator('.library-row').filter({ hasText: name })).toHaveCount(0);
+    }
+    await expect(page.locator('.empty h2')).toHaveText('添加第一条命令片段');
+    await page.locator('[data-view=keys]').click();
+    for (const name of ['Renamed key', 'encrypted-key.pem', 'openssh-key']) {
+      await page.locator('.library-row').filter({ hasText: name }).getByRole('button', { name: '删除', exact: true }).click();
+      await page.locator('dialog [value=accept]').click();
+      await expect(page.locator('.library-row').filter({ hasText: name })).toHaveCount(0);
+    }
+    await expect(page.locator('.empty h2')).toHaveText('导入第一把 SSH 私钥');
+    expect(errors).toEqual([]);
+    console.log(JSON.stringify({ result: 'passed', checks: ['key and snippet empty states, lists, search and inspectors', 'PEM, encrypted PEM and OpenSSH key import, cancellation and validation', 'rename preserves private material and host links', 'private key contents absent from renderer and disk plaintext', 'snippet creation, multiline editing, cancel and encrypted save', 'drafts survive refresh, language changes and lock/unlock', 'keyboard selection and management tabs', '740px layout, light and dark themes', 'multiline confirmation and insertion into a real local terminal', 'deletion returns to empty states'], screenshots: output }, null, 2));
+  } finally { if (app) await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

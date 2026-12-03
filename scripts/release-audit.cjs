@@ -4,14 +4,14 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const rootFiles = new Set(['.gitattributes', '.gitignore', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'CONTRIBUTING.md', 'SECURITY.md', 'PRIVACY.md', 'CHANGELOG.md', 'package.json', 'package-lock.json']);
-const allowedDirectories = new Set(['.github', 'docs', 'electron', 'lib', 'scripts', 'test', 'ui']);
+const rootFiles = new Set(['.gitattributes', '.gitignore', 'LICENSE', 'README.md', 'README.en.md', 'THIRD_PARTY_NOTICES.md', 'CONTRIBUTING.md', 'SECURITY.md', 'PRIVACY.md', 'CHANGELOG.md', 'package.json', 'package-lock.json']);
+const allowedDirectories = new Set(['.github', 'docs', 'electron', 'lib', 'scripts', 'test', 'ui', 'website']);
 const excludedDirectories = new Set(['node_modules', 'dist', 'artifacts', '.tools', '.private', '.publish', '.aws', '.ssh', 'vendor']);
 const names = [...new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean))].sort();
 const restrictedNames = ['5445524d495553', '524541'].map(value => Buffer.from(value, 'hex').toString());
 const restricted = new RegExp(restrictedNames.map(value => `\\b${value}\\b`).join('|'), 'i');
 const secrets = /-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----\s+[A-Za-z0-9+/=]{30,}|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{32,})\b/;
-const sensitiveName = /(^|\/)(?:\.env(?:\..*)?|id_rsa[^/]*|id_ed25519[^/]*|preferences\.json)$|\.(?:vault|harbor|pem|key|pfx|p12)$/i;
+const sensitiveName = /(^|\/)(?:\.env(?:\..*)?|id_rsa[^/]*|id_ed25519[^/]*|preferences\.json)$|\.(?:vault|ternest|pem|key|pfx|p12)$/i;
 const failures = [];
 const files = [];
 for (const name of names) {

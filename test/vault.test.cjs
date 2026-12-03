@@ -5,6 +5,27 @@ const os = require('node:os');
 const path = require('node:path');
 const { Vault, mergeRecords } = require('../lib/vault.cjs');
 
+test('six-character master passwords create, unlock and restore a vault; shorter passwords are rejected', async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-password-'));
+  context.after(() => fs.rm(root, { recursive: true, force: true }));
+  const vault = new Vault(path.join(root, 'original'));
+  context.after(() => vault.lock());
+  await assert.rejects(vault.initialize('abcde'), /至少 6 个字符/);
+  assert.equal(await vault.exists(), false);
+  await vault.initialize('Ab3!x9');
+  await vault.put('snippet', { name: 'Disk usage', command: 'df -h' });
+  const backup = path.join(root, 'backup.ternest');
+  await vault.export(backup);
+  vault.lock();
+  await assert.rejects(vault.unlock('wrong!'), /口令错误/);
+  await vault.unlock('Ab3!x9');
+  assert.equal(vault.view().records[0].value.command, 'df -h');
+  const restored = new Vault(path.join(root, 'restored'));
+  context.after(() => restored.lock());
+  await restored.initialize('Ab3!x9', backup);
+  assert.equal(restored.view().records[0].value.command, 'df -h');
+});
+
 test('forwarding rules remain encrypted and survive backup restore', async context => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-forward-vault-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -12,7 +33,7 @@ test('forwarding rules remain encrypted and survive backup restore', async conte
   await first.initialize('correct horse battery staple');
   const host = await first.put('host', { name: 'Forward host', address: 'example.com', username: 'tester', port: 22, auth: 'agent' });
   const rule = await first.put('forward', { name: 'Private database tunnel', hostId: host.id, kind: 'local', listenHost: '127.0.0.1', listenPort: 5433, targetHost: 'database.internal', targetPort: 5432 });
-  const backup = path.join(root, 'backup.harbor');
+  const backup = path.join(root, 'backup.ternest');
   await first.export(backup);
   assert.equal((await fs.readFile(backup, 'utf8')).includes('database.internal'), false);
   const second = new Vault(path.join(root, 'second'));
@@ -48,7 +69,7 @@ test('sync uses independent encrypted device files', async () => {
   await first.put('snippet', { name: 'Disk', command: 'df -h' }); await first.sync();
   const second = new Vault(path.join(root, 'b')); await second.initialize('correct horse battery staple', path.join(root, 'a', 'local.vault')); await second.setSyncDirectory(sync); await second.sync();
   assert.equal(second.view().records[0].value.command, 'df -h');
-  assert.equal((await fs.readdir(sync)).filter(name => name.endsWith('.harbor')).length, 2);
+  assert.equal((await fs.readdir(sync)).filter(name => name.endsWith('.ternest')).length, 2);
 });
 
 test('concurrent edits converge and deletion does not resurrect', async () => {
@@ -56,7 +77,7 @@ test('concurrent edits converge and deletion does not resurrect', async () => {
   const sync = path.join(root, 'sync'); await fs.mkdir(sync);
   const first = new Vault(path.join(root, 'a')); await first.initialize('correct horse battery staple');
   const item = await first.put('snippet', { name: 'Disk', command: 'df -h' });
-  const backup = path.join(root, 'backup.harbor'); await first.export(backup);
+  const backup = path.join(root, 'backup.ternest'); await first.export(backup);
   const second = new Vault(path.join(root, 'b')); await second.initialize('correct horse battery staple', backup);
   await first.setSyncDirectory(sync); await second.setSyncDirectory(sync);
   await first.put('snippet', { name: 'Disk A', command: 'df -h /' }, item.id);
@@ -91,7 +112,7 @@ test('public view excludes password and private key; credentials survive restore
   const host = await vault.put('host', { name: 'Server', address: 'example.com', username: 'root', port: 22, auth: 'password', password: 'secret-password-fixture' });
   assert.equal(vault.view().records.find(item => item.id === host.id).value.hasPassword, true);
   assert.doesNotMatch(JSON.stringify(vault.view()), /secret-password-fixture|private-key-fixture/);
-  const backup = path.join(root, 'backup.harbor'); await vault.export(backup);
+  const backup = path.join(root, 'backup.ternest'); await vault.export(backup);
   assert.doesNotMatch(await fs.readFile(backup, 'utf8'), /secret-password-fixture|private-key-fixture|example.com/);
   const second = new Vault(path.join(root, 'b')); await second.initialize('correct horse battery staple', backup);
   assert.equal(second.find(key.id, 'key').value.privateKey, 'private-key-fixture');

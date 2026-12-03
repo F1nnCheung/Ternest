@@ -1,30 +1,92 @@
+<p align="center"><img src="ui/assets/logo.svg" width="72" height="72" alt="Ternest Logo"></p>
+
 # Ternest
 
-本地优先的 SSH 与 SFTP 桌面客户端。管理服务器连接、使用终端和传输文件，将连接资料保存在自己的加密保险库中。
+**简体中文** · [English](README.en.md)
 
-[English introduction](#english) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+连接自己的服务器，资料留在自己手中。
 
-![Ternest 主机管理界面，使用虚构示例资料](docs/images/hosts.png)
+Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本机终端、文件传输、端口转发和 VPN 配置管理放在一起。连接资料保存在自己的加密保险库中，无需注册项目账号。
+
+[产品主页](https://f1nncheung.github.io/Ternest/) · [版本与下载](https://github.com/F1nnCheung/Ternest/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/F1nnCheung/Ternest/issues)
+
+![Ternest 中文主机管理界面](docs/images/hosts.png)
+
+截图由当前应用生成，使用虚构的 `example.com` 连接资料，不包含真实主机或凭据。
 
 ## 功能
 
-- **SSH 与本机终端**：多会话页签，支持密码、私钥和 SSH Agent 认证；首次连接核对指纹，已保存指纹变化时阻止连接。
-- **双栏 SFTP**：左侧本机、右侧服务器，支持目录浏览、搜索、隐藏项、多选、拖拽、递归上传下载，以及远程重命名和删除文件/空目录。
-- **目录联动**：同一 SSH 会话内，终端和 SFTP 切换时跟随当前目录，支持远程 Bash、Zsh、Fish。终端忙碌或有未提交输入时，等待返回命令提示符后同步。
-- **加密资料与备份**：主机、保存的凭据、命令片段、服务器指纹和转发规则保存在本机保险库，可导出加密备份。
-- **自主管理同步**：选择由 Syncthing、网盘或网络文件系统管理的文件夹，在设备间合并加密配置，无需项目提供的账号或同步服务器。
-- **TCP 端口转发**：本地/远程转发，监听限制在回环地址；规则保存后手动启动。
-- **外观与锁定**：中英文、浅色/深色/跟随系统，手动、系统锁屏和可配置的空闲锁定。
+| 功能 | 支持范围 |
+| --- | --- |
+| SSH 与本机终端 | 多会话页签；密码、私钥和 SSH Agent 认证；服务器指纹核对；本机终端字体、字号及交互设置 |
+| 双栏 SFTP | 本机与服务器并排浏览；搜索、隐藏项、多选、拖拽和递归传输；远程重命名及删除 |
+| 目录联动 | 同一 SSH 会话切换终端与 SFTP 时跟随当前目录；支持远程 Bash、Zsh、Fish |
+| TCP 端口转发 | 本地及远程转发；规则保存与管理；监听地址限制在回环地址 |
+| 密钥与命令片段 | 私钥导入、公钥指纹、关联主机；保存及编辑多行命令，插入终端前确认 |
+| VPN | 导入或手动录入 `.ovpn`（TUN）与 WireGuard 配置；可选加密保存账号密码；连接及断开 |
+| 本地加密与同步 | 加密保险库、加密备份；通过自主管理的文件夹在设备之间同步配置 |
+| 外观与锁定 | 中文/英文、浅色/深色/跟随系统；手动锁定、系统锁屏与空闲自动锁定 |
 
-## 平台与项目状态
+## 安装与下载
 
-项目仍在开发中。桌面运行和打包目标为 Windows x64、macOS Intel 和 Apple Silicon；本轮本地测试平台为 macOS，其他平台结果以对应 GitHub Actions 和实际运行结果为准。Linux 可运行部分源码测试，暂未提供 Linux 安装包或完整桌面支持承诺。
+当前正式版本为 **1.0.0**，这是 Ternest 的首个正式 Release。
 
-当前版本为 0.11.0。本仓库不附带预构建安装包；请从源码运行，或在本机/构建工作流中生成安装包。未配置开发者签名与 macOS 公证，构建得到的程序可能显示未识别开发者提示。
+| 系统与芯片 | 安装包名称 |
+| --- | --- |
+| macOS Intel（x64） | [Ternest-1.0.0-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-macOS-x64.dmg) |
+| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.0-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-macOS-arm64.dmg) |
+| Windows x64 安装版 | [Ternest-1.0.0-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-Windows-x64-Setup.exe) |
+| Windows x64 免安装版 | [Ternest-1.0.0-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-Windows-x64-Portable.exe) |
+
+从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包，Linux 暂未提供安装包。
+
+macOS：打开 DMG，将应用拖入“应用程序”。当前安装包采用 ad-hoc 签名，尚未经过 Apple Developer ID 签名与公证，系统可能提示无法验证开发者。确认下载来源及校验值后，可在“系统设置 → 隐私与安全性”中允许打开；“应用已损坏”提示应先检查文件完整性，不能与开发者验证提示等同处理。
+
+Windows：`Setup.exe` 提供安装向导，`Portable.exe` 可直接运行；当前包未进行代码签名。Apple Silicon 与 Windows 的实际运行验证范围见 [验证说明](docs/verification.md)。
+
+## 开始使用
+
+1. 首次启动设置至少 **6 个字符**的主口令；无法找回，请妥善保管。
+2. 新建主机，填写地址、端口、用户名及认证方式。主机密码可不保存，在连接时输入。
+3. 连接前与服务器管理员核对 SHA-256 指纹；已保存指纹变化时，应用阻止连接。
+4. 在同一会话内切换终端与 SFTP。终端忙碌或有未提交输入时，目录联动等待命令提示符恢复。
+5. 需要多设备同步时，先在已有设备导出加密备份，在另一设备用相同主口令恢复，再选择同一同步文件夹。
+
+同步文件夹可由 Syncthing、网盘或网络文件系统管理。同步的是加密配置，SFTP 传输文件不会进入保险库；删除也会同步，应另外保留备份。独立创建的两个保险库不会自动合并。
+
+设置菜单可直接跳转外观、加密文件同步、锁定工作台和本机终端。同步间隔可选 1、5、10、15、30、60 分钟；空闲自动锁定可选 1–30 分钟或“从不”。设置与说明按当前 macOS/Windows 平台显示。
+
+## VPN 支持
+
+![Ternest 中文 VPN 配置管理界面](docs/images/vpn.png)
+
+截图展示配置管理，未发起真实 VPN 连接。支持范围按协议及配置格式判断，不按服务商品牌承诺兼容。
+
+| 协议 | 已实现 | 前提与限制 |
+| --- | --- | --- |
+| `.ovpn`（TUN） | 内嵌证书的单文件配置；UDP/TCP；账号或客户端证书认证；手动字段及完整配置录入 | macOS/Windows 需独立安装兼容连接引擎，Windows 还需驱动；macOS 暂不自动配置该协议的 DNS |
+| WireGuard `.conf` | 标准 Interface/Peer、多 Peer、IPv4/IPv6、路由、IP 形式的 DNS、预共享密钥与保活 | macOS 需 `wg-quick`、`wg`、`wireguard-go` 和新版 Bash；Windows 需对应隧道服务程序及驱动 |
+| IKEv2/IPsec、企业专用登录、组网服务账号直连 | 未实现 | 不能只输入这些服务的账号直接连接 |
+
+服务商需允许导出兼容配置。Ternest 不提供 VPN 账号、服务器或捆绑引擎，每次只启用一条隧道。支持说明及引擎检测在 VPN 页面中展示。
+
+macOS 连接时通过应用弹框输入本机管理员密码，仅用于当前授权，不保存，也不提供 Touch ID；Windows 使用系统 UAC。预留的 macOS 系统组件默认关闭，正式签名、公证及实机验证后才可显式启用，见 [组件说明](docs/mac-vpn-helper.md)。
+
+VPN 密码仅在勾选“保存密码”时加密存入保险库并参与同步；未保存的密码在锁定或退出后清除。WireGuard 的“隧道已启用”只表示本机配置成功，不代表远端握手完成。没有断线防泄漏功能；脚本、插件、外部凭据文件等不受支持。真实 VPN 服务端、系统授权、路由和 DNS 的完整端到端验证仍待完成。
+
+## 数据与安全
+
+- 保险库使用 **AES-256-GCM**，主口令通过 scrypt 派生密钥；项目尚未经过独立安全审计。
+- 锁定隐藏界面、清除保险库解密密钥并禁止新输入和文件操作，已有会话、转发、VPN 和已开始的传输继续运行。锁定不等于断开连接。
+- 加密备份和同步文件使用 `.ternest` 扩展名；升级前导出备份，并统一升级参与同步的设备。
+- 默认数据位于系统应用数据目录下的 `Ternest` 文件夹。可用 `--data-dir` 指定其他绝对路径。
+- 本机操作使用当前系统用户权限；不能防护已被控制的操作系统或解锁中的进程。当前没有主口令更改、设备撤销或远程擦除界面。
+
+详见 [安全说明](SECURITY.md)、[数据与隐私](PRIVACY.md) 和 [验证记录](docs/verification.md)。
 
 ## 从源码运行
 
-建议 Node.js 24 LTS 和 npm，需要可用的桌面会话。
+需要 Node.js 24 LTS、npm，以及 Windows 或 macOS 桌面会话。
 
 ```sh
 git clone https://github.com/F1nnCheung/Ternest.git
@@ -34,87 +96,38 @@ node node_modules/electron/install.js
 npm start
 ```
 
-如果禁用了全部安装脚本，运行 `node scripts/vendor.cjs` 生成本地资源后再启动。开发时可使用 `npm start -- --data-dir=/absolute/path/to/profile` 指定隔离配置目录；Windows 请传入对应的绝对路径。
+若禁用了安装脚本，另运行 `node scripts/vendor.cjs` 生成本地终端资源。开发时可用 `npm start -- --data-dir=/absolute/path/to/test-profile` 隔离数据；Windows 使用对应的绝对路径。
 
-## 开始使用
-
-1. 首次打开设置至少 12 个字符的主口令。主口令无法找回，请妥善保管。
-2. 新建主机，填写地址、端口、用户名和认证方式。密码可选择不保存，加密私钥的口令在连接时输入。
-3. 连接前将 SHA-256 指纹与服务器管理员提供的信息核对；不要只因弹窗出现就直接信任。
-4. 通过顶部“终端/SFTP”切换当前会话。SFTP 复用 SSH 连接，服务器需启用 SFTP 子系统。
-5. 需要配置同步时，在设置中选择外部工具管理的同步目录。默认同步间隔 15 秒，可关闭。
-
-添加另一台设备时，先从已有设备导出加密 `.harbor` 文件，在新设备首次启动页用相同主口令从备份恢复，然后选择同一同步目录。不要在新设备另建独立空保险库；不同保险库不会自动合并。
-
-同步的是连接配置，SFTP 传输文件不进入配置保险库。并发编辑同一记录时按逻辑版本和设备标识选出最终记录，删除也会同步，因此应保留独立备份。
-
-## 安全与数据
-
-保险库使用 AES-256-GCM，主口令通过 scrypt（N=32768、r=8、p=1）派生密钥。格式、版本、保险库标识和加密参数可见，记录内容位于密文内。采用标准算法不等于已通过安全审计，项目尚未经过独立审计。
-
-锁定遮盖界面、清除保险库解密密钥并禁止新输入和文件操作；已有 SSH、本机终端、转发和已开始的传输继续在后台运行，解锁后恢复。锁定不会结束远程程序；关闭会话或退出应用才会结束连接。JavaScript 运行时无法保证所有历史明文字符串被立即擦除。
-
-本机终端和文件操作使用当前系统用户权限。远程操作会直接影响服务器上的文件和进程。持有保险库和主口令的人可以读取配置；项目尚无主口令变更、设备撤销、远程擦除或指纹重置界面。
-
-详见 [安全说明](SECURITY.md) 与 [数据和隐私说明](PRIVACY.md)。
-
-### 旧版本兼容
-
-全新配置使用系统应用数据目录下的 `Ternest` 文件夹。若未找到新的保险库但检测到旧版本的 `Harbor SSH`、`harbor-ssh` 或 `Harbor` 配置目录，会继续使用旧目录中的保险库；不会自动复制或删除它们。`--data-dir` 始终优先。
-
-为兼容既有备份和多设备同步，保险库继续使用 `.harbor` 扩展名和原格式标识，不因品牌更名改变加密格式。应用使用新的安装标识；升级前建议先导出加密备份。
-
-## 已知限制
-
-- 尚未实现跳板机、SOCKS 动态转发、UDP 转发、Mosh、串口及团队权限。
-- SFTP 每个目录最多显示 5000 项，递归传输最多 100000 项、64 层；不支持断点续传、远程编辑或权限编辑。
-- 同名目标不覆盖或合并，符号链接和特殊文件不参与递归传输；目标名称必须符合本机文件系统规则。
-- 传输不保留源文件时间、权限和可执行位。意外断线后可能留下 `.harbor-upload-*.part` 临时内容，重连后可检查清理。
-- 同步、备份及锁定不能防护已被控制的操作系统、解锁中的进程或恶意远程服务器。
-
-## 测试
+## 检查与打包
 
 ```sh
 npm run check
 npm run check:release
 npm test
-```
 
-桌面测试使用临时本机 SSH 服务和隔离配置目录，不连接个人服务器；需要桌面会话及本机端口权限。
-
-| 命令 | 验证范围 |
-| --- | --- |
-| `npm run test:e2e` | SSH、终端交互、加密备份与恢复 |
-| `npm run test:ssh` | 私钥认证、指纹确认及指纹变化阻断 |
-| `npm run test:sftp` | SFTP 浏览、目录操作和文件传输 |
-| `npm run test:ui` | 主机页、搜索、键盘操作和窄窗口 |
-| `npm run test:workspace` | 双栏拖拽、主题及语言 |
-| `npm run test:workbench` | 文件搜索、多选及锁定恢复 |
-| `npm run test:directories` | 真实远程 Shell 目录联动（macOS/Linux 测试主机） |
-| `npm run test:local` | 本机 PTY、窗口尺寸及进程清理 |
-| `npm run test:forwarding` | 本地/远程 TCP 转发 |
-| `npm run test:settings` | 偏好、同步与自动锁定 |
-
-测试截图写入被 Git 忽略的 `artifacts/`。详细运行记录见 [验证说明](docs/verification.md)。
-
-## 打包
-
-```sh
-npm run dist:win -- --x64
-npm run dist:mac -- --arm64
 npm run dist:mac -- --x64
+npm run dist:mac -- --arm64
+npm run dist:win -- --x64
 ```
 
-请在对应操作系统上构建。`.github/workflows/build.yml` 支持手动触发或推送版本标签，在各自平台测试和构建；结果存为工作流附件，不自动创建 Release。产物位于 `dist/`，该目录不提交到源码仓库。
+建议在目标系统构建。桌面构建工作流支持手动运行或推送 `v*` 标签，产物保存为 Actions 附件，不自动发布 Release。安装包位于 `dist/`，名称自动包含版本、系统、架构及 Windows 包类型。
 
-## 贡献与许可
+桌面专项包括 `test:ui`、`test:vpn`、`test:sftp`、`test:forwarding`、`test:terminal-settings` 等，使用隔离数据，需要桌面会话及本机端口权限。更新文档截图运行 `npm run docs:screenshots`；从正式 SVG 重新生成平台图标运行 `npm run build:icons`。macOS 构建会校验深度严格签名；此检查不等于 Apple 公证。
 
-欢迎通过 [Issue](https://github.com/F1nnCheung/Ternest/issues) 和 PR 参与，开发约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+当前尚未实现跳板机、SOCKS 动态转发、UDP 转发、Mosh、串口或团队权限。SFTP 不支持断点续传、远程编辑和权限编辑；同名目标会提示停止、跳过、确认替换普通文件或保留副本，文件夹和符号链接不能直接替换。不递归跟随符号链接，传输不保留源权限和时间。
 
-项目代码采用 [MIT License](LICENSE)。第三方组件保留各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。当前界面标识和功能图标来自 Lucide，保留其 ISC 与部分图标的 MIT 声明；它们不属于项目独占图形，详见 [素材来源](docs/assets.md)。
+SFTP 两侧分别支持按名称、更新时间、文件类型和大小升降序排序，文件夹优先。底部平时显示项目数，存在筛选时显示可见数和目录总数；当前没有分页，一次最多加载 5000 项。
 
-## English
+## 产品网站与自动部署
 
-Ternest is a local-first SSH and SFTP desktop client with tabbed remote and local terminals, a dual-pane file manager, encrypted connection storage, folder-based configuration sync, and TCP forwarding.
+网站源码位于 `website/`，构建命令为 `npm run build:site`，静态输出为 `artifacts/site/`。
 
-Windows and macOS are the desktop build targets. Use Node.js 24 LTS, run `npm ci`, `node node_modules/electron/install.js`, and `npm start`. The project is under development and has not received an independent security audit. Existing `.harbor` encrypted vaults remain compatible. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for contribution, reporting, and license information.
+`.github/workflows/site.yml` 在相关文件推送到 **main** 分支时自动运行构建脚本，并通过 GitHub Actions 部署到 GitHub Pages，也保留手动触发入口。首次需在仓库 **Settings → Pages → Source** 选择 **GitHub Actions**。默认地址为 <https://f1nncheung.github.io/Ternest/>，实际部署状态以 Actions 为准。
+
+首页提供最新版本入口，下载页展示实际 Release 附件与历史版本；没有公开 Release 时明确提示未发布。网站部署不会自动上传本地安装包。详见 [网站预览与部署](docs/website.md)。
+
+## 参与与许可
+
+欢迎通过 [Issue](https://github.com/F1nnCheung/Ternest/issues) 和 PR 参与，开发约定见 [贡献指南](CONTRIBUTING.md)。漏洞报告请使用 [安全说明](SECURITY.md) 中的渠道。
+
+项目代码及自制 Logo 采用 [MIT License](LICENSE)。功能图标使用 Lucide，第三方组件保留各自许可，见 [第三方声明](THIRD_PARTY_NOTICES.md) 和 [标识与素材来源](docs/assets.md)。

@@ -75,7 +75,9 @@ async function main() {
     await page.getByRole('button', { name: '上传到右侧', exact: true }).click();
     await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(5);
     await page.getByRole('button', { name: '上传到右侧', exact: true }).click();
-    await expect(page.locator('#toast')).toContainText('同名文件已存在');
+    await expect(page.locator('.file-conflict-dialog')).toBeVisible();
+    await page.locator('.file-conflict-dialog [value=skip]').click();
+    await expect(page.locator('.file-transfer').first()).toContainText('已跳过');
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../artifacts/sftp.png'), scale: 'css' });
     await page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' }).click();
@@ -89,7 +91,7 @@ async function main() {
     await page.locator('#lock-button').click();
     await expect(page.locator('#unlock-form')).toBeVisible();
     if (errors.length) throw new Error(errors.join('; '));
-    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload rejection', 'delete confirmation', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload dialog and skip', 'delete confirmation', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
   } finally {
     if (app) await app.close();
     await server.close();

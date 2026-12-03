@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ternest 是开源的 SSH 与 SFTP 桌面工作台。管理终端、文件、端口转发与 VPN，把连接资料保存在自己的加密保险库中。">
+  <meta name="theme-color" content="#f7f9fc">
+  <title>Ternest — 连接自己的服务器</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="releases.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="Ternest 首页"><img src="assets/mark.svg" width="32" height="32" alt=""><span>Ternest</span></a>
+    <nav aria-label="主导航"><a href="#features">功能</a><a href="downloads.html">下载</a><a href="https://github.com/F1nnCheung/Ternest">GitHub <span aria-hidden="true">↗</span></a></nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-wordmark" aria-hidden="true">Ternest<span class="cursor"></span></div>
+      <div class="hero-layout">
+        <div class="hero-copy">
+          <p class="product-label"><span class="connection-dot" aria-hidden="true"></span>开源的服务器工作台</p>
+          <h1 id="hero-title">连接自己的服务器，<br>资料留在自己手中。</h1>
+          <p class="hero-description">从 SSH 终端到文件传输，把日常服务器操作放在一起。连接资料本地加密保存，在自己的设备之间同步。</p>
+          <div class="hero-actions"><a class="button primary" href="downloads.html#latest" data-latest-link>获取 Ternest <span aria-hidden="true">↓</span></a><a class="text-link" href="https://github.com/F1nnCheung/Ternest">查看源码</a></div>
+          <p class="release-state" data-release-state role="status">正在读取公开版本…</p>
+          <div class="quick-downloads" data-quick-downloads aria-label="最新版本安装包"></div>
+          <noscript><p class="muted">请到 <a href="https://github.com/F1nnCheung/Ternest/releases">GitHub 发布页</a>查看安装包。</p></noscript>
+        </div>
+        <figure class="product-view">
+          <img src="assets/hosts.png" width="1440" height="900" alt="Ternest 的主机列表、服务器详情与会话页签，使用虚构示例连接资料" fetchpriority="high">
+          <figcaption><span class="connection-dot" aria-hidden="true"></span>你的主机、会话与连接资料，都有自己的位置。</figcaption>
+        </figure>
+      </div>
+      <div class="platform-line"><span>为桌面上的真实工作而做</span><div><span>macOS Intel</span><span>Apple Silicon</span><span>Windows x64</span></div></div>
+    </section>
+    <section class="features wrap section-space" id="features" aria-labelledby="features-title">
+      <div class="section-intro"><p class="section-label">一张工作台</p><h2 id="features-title">从连接开始，<br>把事情做完。</h2><p>终端、文件和网络工具共用同一份连接资料。少一些来回切换，多一点对当前工作的专注。</p></div>
+      <dl class="feature-list">
+        <div><dt><span class="feature-symbol" aria-hidden="true">&gt;_</span>SSH 与本机终端</dt><dd>多会话页签，支持密码、私钥和 SSH Agent。首次连接核对服务器指纹，切换任务时保留会话。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">⇄</span>双栏 SFTP</dt><dd>本机与服务器并排浏览，支持拖拽、多选和递归传输。同一会话内，终端与 SFTP 跟随当前目录。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">↳</span>端口转发与 VPN</dt><dd>保存本地或远程 TCP 转发规则。导入或手动录入 .ovpn（TUN）、WireGuard 配置，通过独立安装的引擎连接。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">{ }</span>密钥与命令片段</dt><dd>集中管理常用私钥与多行命令。查看密钥指纹、主机关联和命令内容，再执行下一步。</dd></div>
+      </dl>
+    </section>
+    <section class="ownership section-space" aria-labelledby="ownership-title"><div class="wrap ownership-layout">
+      <div class="ownership-copy"><p class="section-label">资料在自己的设备上</p><h2 id="ownership-title">连接远方，<br>把资料留在本地。</h2><p>主机、凭据、密钥和配置保存在本机加密保险库中。无需注册 Ternest 账号；需要同步时，选择由自己管理的文件夹。</p><a class="text-link" href="https://github.com/F1nnCheung/Ternest/blob/main/PRIVACY.md">了解资料如何保存</a></div>
+      <div class="connection-map" role="img" aria-label="本机加密保险库，通过自己管理的同步文件夹同步到另一台设备">
+        <div class="map-device"><span class="map-terminal" aria-hidden="true">&gt;_</span><strong>你的电脑</strong><span>本地加密保险库</span></div>
+        <div class="map-route"><span>自主管理的同步文件夹</span><div class="route-line" aria-hidden="true"><i></i><i></i></div><small>只同步加密配置</small></div>
+        <div class="map-device"><span class="map-terminal" aria-hidden="true">&gt;_</span><strong>另一台设备</strong><span>使用相同主口令</span></div>
+      </div>
+    </div></section>
+    <section class="closing wrap section-space"><div><h2>下一次连接，<br>从 Ternest 开始。</h2><p>选择适合你电脑的安装包，或从源码运行。</p></div><div class="closing-actions"><a class="button primary" href="downloads.html">前往下载 <span aria-hidden="true">↓</span></a><a class="text-link" href="downloads.html#history">查看历史版本</a></div></section>
+  </main>
+  <footer class="site-footer wrap"><a class="brand" href="index.html"><img src="assets/mark.svg" width="28" height="28" alt=""><span>Ternest</span></a><p>本地优先，开源共建。</p><nav aria-label="页脚"><a href="https://github.com/F1nnCheung/Ternest/blob/main/LICENSE">MIT 许可</a><a href="notices.txt">第三方声明</a><a href="https://github.com/F1nnCheung/Ternest/issues">反馈问题</a></nav></footer>
+</body>
+</html>

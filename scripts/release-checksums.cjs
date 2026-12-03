@@ -4,7 +4,9 @@ const crypto = require('node:crypto');
 
 async function main() {
   const directory = path.join(__dirname, '../dist');
-  const names = fs.readdirSync(directory).filter(name => /\.(exe|dmg|zip)$/.test(name)).sort();
+  const version = require('../package.json').version;
+  const names = fs.readdirSync(directory).filter(name => name.startsWith(`Ternest-${version}-`) && /\.(exe|dmg|zip)$/.test(name)).sort();
+  if (!names.length) throw new Error(`No installation packages found for version ${version}`);
   const lines = [];
   for (const name of names) {
     const hash = crypto.createHash('sha256');

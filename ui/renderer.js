@@ -1,10 +1,41 @@
-const state = { status: null, view: 'hosts', query: '', sessions: new Map(), activeSession: null, group: '', selectedHost: null };
+const state = { status: null, view: 'hosts', query: '', sessions: new Map(), activeSession: null, group: '', favoritesOnly: false, selectedHost: null };
 const $ = selector => document.querySelector(selector);
 const content = $('#content');
 let settingsOpen = false;
+let requestedSettingsSection = null;
+const settingsSectionSelectors = { appearance: '.appearance-panel', sync: '.sync-panel', security: '.security-panel', 'local-terminal': '.local-terminal-panel' };
+let managementView = 'hosts';
 let workspaceNavigation = 0;
 const escape = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
 const icon = name => window.ternestIcons[name] || '';
+function enhancePasswordFields(root) {
+  for (const input of root.querySelectorAll('input[type="password"]')) {
+    if (input.parentElement.classList.contains('password-input')) continue;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'password-input';
+    input.before(wrapper);
+    wrapper.append(input);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'password-toggle';
+    toggle.setAttribute('aria-controls', input.id);
+    const update = visible => {
+      input.type = visible ? 'text' : 'password';
+      toggle.setAttribute('aria-label', t(visible ? '隐藏密码' : '显示密码'));
+      toggle.setAttribute('aria-pressed', String(visible));
+      toggle.innerHTML = icon(visible ? 'eye-off' : 'eye');
+    };
+    update(false);
+    toggle.addEventListener('pointerdown', event => { if (event.button === 0) event.preventDefault(); });
+    toggle.addEventListener('click', () => {
+      const { selectionStart, selectionEnd, selectionDirection } = input;
+      update(input.type === 'password');
+      input.getBoundingClientRect();
+      input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    });
+    wrapper.append(toggle);
+  }
+}
 window.ternestI18n.captureShell();
 let editingHostId;
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
@@ -12,12 +43,14 @@ let toastTimer;
 let refreshing = false;
 let editing = false;
 let openingLocal = false;
+const pendingHostFavorites = new Set();
 let lockedWorkspace = null;
 function restoreWorkspace() {
   if (lockedWorkspace) {
     Object.assign(state, lockedWorkspace);
     lockedWorkspace = null;
   } else state.view = 'hosts';
+  if (requestedSettingsSection) { state.view = 'sync'; settingsOpen = true; }
   $('#search').value = state.query;
   render(); fitActiveTerminal();
   window.dispatchEvent(new Event('ternest-unlocked'));
@@ -34,16 +67,19 @@ async function call(action, payload) {
 function records(type) { return state.status?.records?.filter(item => item.type === type) || []; }
 function record(type, id) { return records(type).find(item => item.id === id); }
 function sessionTitle(session) { return session.kind === 'local' ? session.title.replace(/^本机 /, `${t('本机')} `) : session.title; }
-function focusedWorkspace() { return Boolean(state.status?.unlocked && ['terminal', 'sftp', 'forwards'].includes(state.view)); }
+function focusedWorkspace() { return Boolean(state.status?.unlocked && ['terminal', 'sftp'].includes(state.view)); }
 function button(text, action, id = '', style = '') { return `<button class="button ${style}" data-action="${action}" data-id="${id}">${text}</button>`; }
-function setHeading(eyebrow, title, canCreate = false) {
+function setHeading(eyebrow, title, canCreate = false, isForm = editing) {
   content.dataset.view = state.status?.unlocked ? state.view : 'locked';
   $('#view-eyebrow').textContent = eyebrow; $('#view-title').textContent = title;
   $('#new-button').hidden = !canCreate; $('#lock-button').hidden = !state.status?.unlocked;
-  $('.search').hidden = !['hosts', 'favorites'].includes(state.view) || !state.status?.unlocked || editing;
-  $('#search').disabled = editing;
-  $('.page-heading').hidden = state.view === 'hosts' && !editing;
-  $('.topbar').hidden = focusedWorkspace();
+  $('#vpn-manual-button').hidden = state.view !== 'vpn' || !canCreate || !state.status?.unlocked || isForm;
+  $('#new-button').innerHTML = `${icon('plus')}${t(({ vpn: '导入配置', forwards: '新建转发规则', keys: '导入私钥', snippets: '新建命令片段' })[state.view] || '新建主机')}`;
+  $('#search').placeholder = t(({ vpn: '搜索 VPN 名称或服务器', forwards: '搜索规则、主机或地址', keys: '搜索密钥名称或指纹', snippets: '搜索片段名称或命令' })[state.view] || '搜索主机、地址或分组');
+  $('.search').hidden = !['hosts', 'forwards', 'keys', 'snippets', 'vpn'].includes(state.view) || !state.status?.unlocked || isForm;
+  $('#search').disabled = isForm;
+  $('.page-heading').hidden = ['hosts', 'forwards', 'keys', 'snippets', 'vpn'].includes(state.view) && !isForm;
+  $('.topbar').hidden = focusedWorkspace() || state.view === 'sync';
 }
 function updateChrome() {
   $('#host-count').textContent = records('host').length;
@@ -56,13 +92,12 @@ function updateChrome() {
   $('#vault-dot').className = `status-dot${!state.status?.unlocked ? ' pending' : state.status.syncError ? ' error' : ''}`;
   $('#workspace-status').innerHTML = `${icon(state.status?.unlocked ? 'shield-check' : 'lock-keyhole')}<span>${state.status?.unlocked ? t('保险库已解锁 · 本地加密保存') : t('保险库已锁定')}</span>`;
   $('#connection-status').innerHTML = `${icon('network')}<span>${[remoteCount ? h`${remoteCount} 个 SSH 连接` : '', localCount ? h`${localCount} 个本机终端` : ''].filter(Boolean).join(' · ') || t('尚无连接')}</span>`;
-  $('#session-nav').innerHTML = state.sessions.size ? [...state.sessions].map(([id, session]) => h`<div class="session-link ${state.activeSession === id && ['terminal', 'sftp', 'forwards'].includes(state.view) ? 'active' : ''}"><button class="session-open" data-session="${id}" title="${escape(sessionTitle(session))}"><span class="status-dot ${session.connected ? '' : 'pending'}"></span><span>${escape(sessionTitle(session))}</span></button><button class="session-close" data-close="${id}" aria-label="关闭 ${escape(sessionTitle(session))} 会话">${icon('x')}</button></div>`).join('') : t('<div class="session-empty">连接主机后，会话会显示在这里</div>');
+  $('#session-nav').innerHTML = state.sessions.size ? [...state.sessions].map(([id, session]) => h`<div class="session-link ${state.activeSession === id && ['terminal', 'sftp'].includes(state.view) ? 'active' : ''}"><button class="session-open" data-session="${id}" title="${escape(sessionTitle(session))}"><span class="status-dot ${session.connected ? '' : 'pending'}"></span><span>${escape(sessionTitle(session))}</span></button><button class="session-close" data-close="${id}" aria-label="关闭 ${escape(sessionTitle(session))} 会话">${icon('x')}</button></div>`).join('') : t('<div class="session-empty">连接主机后，会话会显示在这里</div>');
   $('#app').classList.toggle('workspace-focus', focusedWorkspace());
   $('#app').classList.toggle('workspace-locked', !state.status?.unlocked && state.view !== 'sync');
   $('.statusbar').hidden = focusedWorkspace();
   $('#app').dataset.activeView = state.view;
   $('#workspace-tabbar').hidden = !state.status?.unlocked && state.view !== 'sync';
-  $('#local-terminal-nav').disabled = !state.status?.unlocked || openingLocal;
   $('#local-terminal-button').disabled = openingLocal;
   renderWorkspaceTabs();
   const active = state.sessions.get(state.activeSession);
@@ -76,9 +111,10 @@ function updateChrome() {
   }
 }
 function renderWorkspaceTabs() {
-  const homeSelected = state.view === 'hosts' && !editing;
-  $('#workspace-tabs').innerHTML = h`<button class="workspace-tab home-tab ${homeSelected ? 'active' : ''}" role="tab" id="hosts-tab" data-action="hosts-home" aria-selected="${homeSelected}" tabindex="${homeSelected ? 0 : -1}">${icon('server')}<span>全部主机</span></button>${[...state.sessions].map(([id, session]) => {
-    const selected = state.activeSession === id && ['terminal', 'sftp', 'forwards'].includes(state.view);
+  const homeSelected = ['hosts', 'forwards', 'vpn', 'keys', 'snippets'].includes(state.view) && !editing;
+  const home = ({ forwards: ['network', '端口转发'], vpn: ['shield-check', 'VPN'], keys: ['key-round', '密钥'], snippets: ['square-terminal', '命令片段'] })[managementView] || ['server', '全部主机'];
+  $('#workspace-tabs').innerHTML = `<button class="workspace-tab home-tab ${homeSelected ? 'active' : ''}" role="tab" id="hosts-tab" data-action="hosts-home" aria-selected="${homeSelected}" tabindex="${homeSelected ? 0 : -1}">${icon(home[0])}<span>${t(home[1])}</span></button>${[...state.sessions].map(([id, session]) => {
+    const selected = state.activeSession === id && ['terminal', 'sftp'].includes(state.view);
     return h`<div class="workspace-session-tab ${selected ? 'active' : ''}"><button class="workspace-tab" role="tab" data-action="session" data-id="${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" title="${escape(sessionTitle(session))}${session.kind === 'local' ? t(' · 本机终端') : ' · SSH'}">${icon(session.kind === 'local' ? 'terminal' : 'server')}<span>${escape(sessionTitle(session))}</span><span class="status-dot ${session.connected ? '' : 'pending'}"></span></button><button class="workspace-tab-close" data-action="close-session" data-id="${id}" aria-label="关闭 ${escape(sessionTitle(session))} 页签">${icon('x')}</button></div>`;
   }).join('')}`;
   if (!state.status?.unlocked) $('#workspace-tabs').replaceChildren();
@@ -101,8 +137,9 @@ function setView(view) {
   workspaceNavigation++;
   document.querySelector('.file-context-menu')?.remove();
   state.view = view; editing = false; state.query = ''; $('#search').value = '';
+  if (['hosts', 'forwards', 'vpn', 'keys', 'snippets'].includes(view)) managementView = view;
   if (view === 'sync') settingsOpen = true;
-  if (['terminal', 'sftp', 'forwards'].includes(view)) {
+  if (['terminal', 'sftp'].includes(view)) {
     const session = state.sessions.get(state.activeSession);
     if (session && (session.kind !== 'local' || view === 'terminal')) session.workspaceView = view;
   }
@@ -143,6 +180,7 @@ function render() {
   if (state.view === 'terminal') return renderTerminal();
   if (state.view === 'sftp') return renderSftp();
   if (state.view === 'forwards') return renderForwards();
+  if (state.view === 'vpn') return renderVpn();
   if (state.view === 'keys') return renderKeys();
   if (state.view === 'snippets') return renderSnippets();
   renderHosts();
@@ -150,7 +188,8 @@ function render() {
 function renderLocked() {
   setHeading('Ternest', state.status?.exists ? t('解锁保险库') : t('创建保险库'));
   const exists = state.status?.exists;
-  content.innerHTML = h`<div class="welcome"><div class="welcome-copy"><div class="welcome-symbol">${icon('shield-check')}</div><p class="welcome-kicker">本地保险库</p><h2>${exists ? t('解锁服务器工作台') : t('把连接资料留在自己手中')}</h2><p>主机、私钥与命令片段加密保存在本机。使用同一个主口令，在 Windows 与 macOS 之间同步。</p><div class="welcome-route">${icon('hard-drive')}<span>本机加密保存</span>${icon('arrow-right')}${icon('server')}</div></div><form id="unlock-form" class="unlock-form"><div class="field"><label for="vault-password">主口令${exists ? '' : t('（至少 12 个字符）')}</label><input id="vault-password" name="password" type="password" autocomplete="${exists ? 'current-password' : 'new-password'}" required minlength="${exists ? '1' : '12'}" maxlength="4096" autofocus></div>${exists ? '' : t('<div class="field"><label for="confirm-password">再次输入主口令</label><input id="confirm-password" name="confirmation" type="password" autocomplete="new-password" maxlength="4096"></div>')}<button class="button primary" type="submit">${exists ? t('解锁保险库') : t('创建保险库')}</button>${exists ? '' : t('<button class="text-button" type="button" data-action="restore">已有其他设备？从加密文件恢复</button>')}<p class="form-note">主口令无法找回，请另行妥善保管</p><p class="form-error" id="unlock-error" role="alert"></p></form></div>`;
+  content.innerHTML = h`<div class="welcome"><div class="welcome-copy"><div class="welcome-symbol">${icon('shield-check')}</div><p class="welcome-kicker">本地保险库</p><h2>${exists ? t('解锁服务器工作台') : t('把连接资料留在自己手中')}</h2><p>主机、私钥与命令片段加密保存在本机。使用同一个主口令，在自己的设备之间同步。</p><div class="welcome-route">${icon('hard-drive')}<span>本机加密保存</span>${icon('arrow-right')}${icon('server')}</div></div><form id="unlock-form" class="unlock-form"><div class="field"><label for="vault-password">主口令${exists ? '' : t('（至少 6 个字符）')}</label><input id="vault-password" name="password" type="password" autocomplete="${exists ? 'current-password' : 'new-password'}" required minlength="${exists ? '1' : '6'}" maxlength="4096" autofocus></div>${exists ? '' : t('<div class="field"><label for="confirm-password">再次输入主口令</label><input id="confirm-password" name="confirmation" type="password" autocomplete="new-password" maxlength="4096"></div>')}<button class="button primary" type="submit">${exists ? t('解锁保险库') : t('创建保险库')}</button>${exists ? '' : t('<button class="text-button" type="button" data-action="restore">已有其他设备？从加密文件恢复</button>')}<p class="form-note">主口令无法找回，请另行妥善保管</p><p class="form-error" id="unlock-error" role="alert"></p></form></div>`;
+  enhancePasswordFields(content);
   $('#unlock-form').onsubmit = async event => {
     event.preventDefault();
     if (!exists && event.target.confirmation.value !== event.target.password.value) { $('#unlock-error').textContent = t('两次输入的口令不一致'); return; }
@@ -163,17 +202,19 @@ function renderLocked() {
   if (lockedWorkspace) $('#unlock-form').insertAdjacentHTML('afterbegin', `<p class="form-note">${t('已保留工作台状态，验证口令后恢复')}</p>`);
 }
 function renderHosts() {
-  setHeading(t('工作空间'), state.view === 'favorites' ? t('收藏主机') : t('所有主机'), true);
+  const focusedFavorite = document.activeElement?.closest('.host-favorite, #favorite-filter');
+  setHeading(t('工作空间'), t('所有主机'), true);
   const query = state.query.toLowerCase();
   const groups = [...new Set(records('host').map(item => item.value.group).filter(Boolean))].sort();
-  const list = records('host').filter(item => (state.view !== 'favorites' || item.value.favorite) && (!state.group || item.value.group === state.group) && [item.value.name, item.value.address, item.value.group, item.value.username].join(' ').toLowerCase().includes(query)).sort((first, second) => first.value.name.localeCompare(second.value.name, window.ternestI18n.language, { numeric: true }));
+  const list = records('host').filter(item => (!state.favoritesOnly || item.value.favorite) && (!state.group || item.value.group === state.group) && [item.value.name, item.value.address, item.value.group, item.value.username].join(' ').toLowerCase().includes(query)).sort((first, second) => first.value.name.localeCompare(second.value.name, window.ternestI18n.language, { numeric: true }));
   if (!list.some(item => item.id === state.selectedHost)) state.selectedHost = list[0]?.id || null;
   const selected = list.find(item => item.id === state.selectedHost);
-  const filterBar = h`<div class="list-header"><div class="list-title"><strong>连接资料</strong><span>${list.length} 台主机</span></div><label>分组 <select id="group-filter" aria-label="筛选分组"><option value="">所有分组</option>${groups.map(group => `<option ${group === state.group ? 'selected' : ''}>${escape(group)}</option>`).join('')}</select></label></div>`;
+  const filterBar = h`<div class="list-header host-list-header"><div class="list-title"><strong>连接资料</strong><span>${list.length} 台主机</span></div><div class="host-list-filters"><button id="favorite-filter" class="button favorite-filter" type="button" aria-pressed="${state.favoritesOnly}">${icon('star')}仅看收藏</button><label>分组 <select id="group-filter" aria-label="筛选分组"><option value="">所有分组</option>${groups.map(group => `<option ${group === state.group ? 'selected' : ''}>${escape(group)}</option>`).join('')}</select></label></div></div>`;
   const table = h`<div class="hosts-workspace"><div><div class="host-table-wrap"><table class="host-table" aria-label="主机连接资料"><thead><tr><th>主机 / 地址</th><th>分组</th><th class="host-auth-heading">认证</th><th>操作</th></tr></thead><tbody>${list.map(hostTableRow).join('')}</tbody></table></div><div class="list-footnote host-list-footnote">${icon('shield-check')}<span>直连服务器 · 首次连接时核对服务器指纹</span></div></div>${hostInspector(selected)}</div>`;
-  const empty = `<div class="empty"><div class="empty-illustration">${icon('server')}</div><div><h2>${query || state.group ? t('没有匹配的主机') : state.view === 'favorites' ? t('收藏常用的服务器') : t('添加第一台服务器')}</h2><p>${query || state.group ? t('试试其他名称、地址或分组') : state.view === 'favorites' ? t('编辑主机时勾选“加入收藏”，方便下次查找') : t('填写地址和认证方式，连接资料会加密保存在本机')}</p>${button(h`${icon('plus')}新建主机`, 'new', '', 'primary')}</div></div>`;
+  const empty = `<div class="empty"><div class="empty-illustration">${icon(state.favoritesOnly ? 'star' : 'server')}</div><div><h2>${query || state.group ? t('没有匹配的主机') : state.favoritesOnly ? t('收藏常用的服务器') : t('添加第一台服务器')}</h2><p>${query || state.group ? t('试试其他名称、地址或分组') : state.favoritesOnly ? t('点击主机名称后的五角星，将常用主机加入收藏') : t('填写地址和认证方式，连接资料会加密保存在本机')}</p>${button(h`${icon('plus')}新建主机`, 'new', '', 'primary')}</div></div>`;
   content.innerHTML = filterBar + (list.length ? table : empty);
   $('#group-filter').onchange = event => { state.group = event.target.value; renderHosts(); };
+  $('#favorite-filter').onclick = () => { state.favoritesOnly = !state.favoritesOnly; renderHosts(); $('#favorite-filter').focus({ preventScroll: true }); };
   content.querySelectorAll('[data-host]').forEach(row => {
     const select = () => { state.selectedHost = row.dataset.host; renderHosts(); content.querySelector(`[data-host="${state.selectedHost}"]`)?.focus({ preventScroll: true }); };
     row.onclick = event => { if (!event.target.closest('button')) select(); };
@@ -188,10 +229,29 @@ function renderHosts() {
       }
     };
   });
+  if (focusedFavorite) (content.querySelector(`.host-favorite[data-id="${focusedFavorite.dataset.id}"]`) || $('#favorite-filter')).focus({ preventScroll: true });
+}
+async function toggleHostFavorite(id) {
+  const item = record('host', id);
+  if (!item || pendingHostFavorites.has(id)) return;
+  const control = content.querySelector(`.host-favorite[data-id="${id}"]`);
+  const restoreFocus = document.activeElement === control;
+  pendingHostFavorites.add(id);
+  if (control) control.disabled = true;
+  try {
+    const result = await call('favoriteHost', { id, favorite: !item.value.favorite });
+    if (state.status?.unlocked) state.status = result;
+  } finally {
+    pendingHostFavorites.delete(id);
+    if (state.status?.unlocked && state.view === 'hosts' && !editing) {
+      renderHosts();
+      if (restoreFocus) (content.querySelector(`.host-favorite[data-id="${id}"]`) || $('#favorite-filter')).focus({ preventScroll: true });
+    }
+  }
 }
 function hostTableRow(item) {
   return h`<tr class="host-row ${item.id === state.selectedHost ? 'selected' : ''}" data-host="${item.id}" tabindex="0" aria-label="查看 ${escape(item.value.name)} 的连接资料" aria-current="${item.id === state.selectedHost ? 'true' : 'false'}">
-    <td><div class="host-identity"><span class="host-icon">${icon('server')}</span><div><div class="host-name"><span class="host-label" title="${escape(item.value.name)}">${escape(item.value.name)}</span>${item.value.favorite ? icon('star') : ''}</div><div class="host-meta" title="${escape(item.value.username)}@${escape(item.value.address)}:${item.value.port}">${escape(item.value.username)}@${escape(item.value.address)}:${item.value.port}</div></div></div></td>
+    <td><div class="host-identity"><span class="host-icon">${icon('server')}</span><div><div class="host-name"><span class="host-label" title="${escape(item.value.name)}">${escape(item.value.name)}</span><button class="host-favorite" type="button" data-action="favorite-host" data-id="${item.id}" aria-pressed="${Boolean(item.value.favorite)}" aria-label="${t(item.value.favorite ? '取消收藏' : '加入收藏')}" ${pendingHostFavorites.has(item.id) ? 'disabled' : ''}>${icon('star')}</button></div><div class="host-meta" title="${escape(item.value.username)}@${escape(item.value.address)}:${item.value.port}">${escape(item.value.username)}@${escape(item.value.address)}:${item.value.port}</div></div></div></td>
     <td>${item.value.group ? `<span class="group-tag">${escape(item.value.group)}</span>` : t('<span class="row-detail">未分组</span>')}</td>
     <td class="host-auth">${authenticationName(item.value.auth)}</td>
     <td><div class="row-actions"><button data-action="connect" data-id="${item.id}">连接${icon('arrow-right')}</button><button data-action="edit" data-id="${item.id}" title="编辑主机" aria-label="编辑 ${escape(item.value.name)}">${icon('pencil')}</button><button data-action="remove-host" data-id="${item.id}" title="删除主机" aria-label="删除 ${escape(item.value.name)}">${icon('trash-2')}</button></div></td>
@@ -222,6 +282,7 @@ function renderHostForm(id) {
     <div class="field full"><label for="host-notes">备注</label><textarea id="host-notes" name="notes" maxlength="4000">${escape(item?.value.notes)}</textarea></div>
     </div><p class="form-error" id="host-error" role="alert"></p><div class="form-footer"><button type="button" class="button" data-action="cancel-form">取消</button><button class="button primary" type="submit">保存主机</button></div></form></div>`;
   const form = $('#host-form');
+  enhancePasswordFields(form);
   const updateAuth = () => { $('#password-field').hidden = form.auth.value !== 'password'; $('#key-field').hidden = form.auth.value !== 'key'; };
   form.auth.onchange = updateAuth; updateAuth();
   form.onsubmit = async event => {
@@ -231,13 +292,10 @@ function renderHostForm(id) {
   };
 }
 function renderKeys() {
-  setHeading(t('凭据'), t('SSH 密钥'));
-  content.innerHTML = h`<div class="panel"><h2>已保存私钥</h2><p>私钥随保险库加密保存和同步。连接时输入私钥口令，原文件保持不变。</p><div class="settings-row"><div><strong>${records('key').length} 个私钥</strong><span>支持 PEM 与 OpenSSH 格式</span></div>${button(h`${icon('plus')}导入私钥`, 'import-key', '', 'primary')}</div>${records('key').map(key => h`<div class="settings-row"><div><strong>${escape(key.value.name)}</strong><span>已加密保存</span></div>${button(t('删除'), 'remove-key', key.id, 'danger')}</div>`).join('')}</div>`;
+  renderLibrary('keys');
 }
 function renderSnippets() {
-  setHeading(t('工具'), t('命令片段'));
-  content.innerHTML = h`<div class="panel"><h2>保存常用命令</h2><p>将命令插入当前会话，检查后按 Enter 执行。</p><form id="snippet-form"><div class="form-grid"><div class="field"><label for="snippet-name">名称</label><input id="snippet-name" name="name" required maxlength="200" placeholder="查看磁盘空间"></div><div class="field"><label for="snippet-command">命令</label><input id="snippet-command" name="command" required maxlength="16000" placeholder="df -h"></div></div><div class="form-footer"><button class="button primary">保存片段</button></div></form>${records('snippet').map(item => h`<div class="settings-row"><div><strong>${escape(item.value.name)}</strong><span><code>${escape(item.value.command)}</code></span></div><div class="row-actions"><button data-action="insert-snippet" data-id="${item.id}">插入会话</button><button data-action="remove-snippet" data-id="${item.id}" class="danger">删除</button></div></div>`).join('')}</div>`;
-  $('#snippet-form').onsubmit = async event => { event.preventDefault(); try { await call('save', { type: 'snippet', value: Object.fromEntries(new FormData(event.target)) }); await refresh(); toast(t('片段已保存')); } catch (error) { toast(error.message); } };
+  renderLibrary('snippets');
 }
 function renderSync() {
   if (!state.status) return;
@@ -245,13 +303,13 @@ function renderSync() {
   const preferences = state.status.preferences || {};
   content.innerHTML = h`<div class="panel appearance-panel"><h2>外观</h2><div class="settings-row"><div><strong>主题</strong><span>自动模式跟随系统外观，偏好仅保存在这台设备</span></div><select id="theme-preference" aria-label="主题"><option value="light">浅色</option><option value="dark">深色</option><option value="system">自动（跟随系统）</option></select></div></div><div class="panel sync-panel"><h2>加密文件同步</h2><p>选择 Syncthing、网盘或共享目录中的文件夹。同步开启后按设定间隔检查，保存资料后也会尝试同步。</p>
     <div class="settings-row"><div><label for="sync-enabled">启用同步</label><span>关闭后仅保存在本机，保留已选择的同步文件夹</span></div><input class="settings-switch" id="sync-enabled" type="checkbox" role="switch" aria-label="${t('启用同步')}" ${preferences.syncEnabled ? 'checked' : ''}></div>
-    <div class="settings-row"><div><label for="sync-interval">同步间隔（秒）</label><span>5 至 86400 秒，仅在保险库解锁时同步</span></div><input class="settings-number" id="sync-interval" type="number" min="5" max="86400" step="1" value="${preferences.syncIntervalSeconds || 15}" ${preferences.syncEnabled ? '' : 'disabled'}></div>
+    <div class="settings-row"><div><label for="sync-interval">自动同步频率</label><span>仅在保险库解锁时按所选频率同步</span></div><select id="sync-interval" aria-label="${t('自动同步频率')}" ${preferences.syncEnabled ? '' : 'disabled'}>${[1, 5, 10, 15, 30, 60].map(minutes => `<option value="${minutes}" ${preferences.syncIntervalSeconds === minutes * 60 ? 'selected' : ''}>${minutes} ${t('分钟')}</option>`).join('')}</select></div>
     <div class="settings-row"><div><strong>同步文件夹</strong><span class="break-path">${state.status.syncDirectory ? escape(state.status.syncDirectory) : t('尚未选择，仅保存在本机')}</span></div>${button(state.status.syncDirectory ? t('更换文件夹') : t('选择文件夹'), 'choose-sync')}</div>
     <div class="settings-row"><div><strong>同步状态</strong><span class="${state.status.syncError ? 'danger' : ''}">${state.status.syncError ? escape(state.status.syncError) : state.status.lastSync ? h`上次完成 ${new Date(state.status.lastSync).toLocaleString(window.ternestI18n.language)}` : t('等待第一次同步')}</span></div>${button(t('现在同步'), 'sync-now')}</div>
     <div class="settings-row"><div><strong>备份或添加设备</strong><span>导出加密文件，在新设备首次启动时恢复，并使用相同主口令</span></div>${button(t('导出加密文件'), 'export')}</div>
     <div class="settings-row"><div><strong>保险库标识</strong><span class="mono">${escape(state.status.vaultId)}</span></div></div>
-    <div class="info-note">在另一台设备：从导出的 .harbor 文件恢复，选择该设备上的同一同步文件夹。每台设备写入自己的密文文件；同一记录同时编辑时，按逻辑版本与设备标识确定最终版本。删除也会同步。请保留独立备份。</div>
-    </div><div class="panel security-panel"><h2>锁定工作台</h2><div class="settings-row"><div><label for="auto-lock-enabled">自动锁定</label><span>在 Ternest 内无鼠标或键盘操作达到设定时间后锁定</span></div><input class="settings-switch" id="auto-lock-enabled" type="checkbox" role="switch" aria-label="${t('自动锁定')}" ${preferences.autoLockEnabled ? 'checked' : ''}></div><div class="settings-row"><div><label for="auto-lock-minutes">空闲锁定时间（分钟）</label><span>1 至 1440 分钟，后台输出不会重置计时</span></div><input class="settings-number" id="auto-lock-minutes" type="number" min="1" max="1440" step="1" value="${preferences.autoLockMinutes || 15}" ${preferences.autoLockEnabled ? '' : 'disabled'}></div><div class="settings-row"><div><strong>锁定工作台</strong><span>遮盖工作台并禁止输入，后台会话保持连接，解锁后恢复原页面</span></div>${button(t('立即锁定'), 'lock')}</div><p class="form-note">系统锁屏时仍会锁定工作台</p></div><p id="preferences-error" class="form-error" role="alert"></p>`;
+    <div class="info-note">在另一台设备：从导出的 .ternest 文件恢复，选择该设备上的同一同步文件夹。每台设备写入自己的密文文件；同一记录同时编辑时，按逻辑版本与设备标识确定最终版本。删除也会同步。请保留独立备份。</div>
+    </div><div class="panel security-panel"><h2>锁定工作台</h2><div class="settings-row"><div><label for="auto-lock-minutes">自动锁定时间</label><span>在 Ternest 内无鼠标或键盘操作达到设定时间后锁定</span></div><select id="auto-lock-minutes" aria-label="${t('自动锁定时间')}">${Array.from({ length: 30 }, (_, index) => index + 1).map(minutes => `<option value="${minutes}" ${preferences.autoLockEnabled && preferences.autoLockMinutes === minutes ? 'selected' : ''}>${minutes} ${t('分钟')}</option>`).join('')}<option value="never" ${!preferences.autoLockEnabled ? 'selected' : ''}>${t('从不')}</option></select></div><p class="form-note">系统锁屏时仍会锁定工作台</p></div><p id="preferences-error" class="form-error" role="alert"></p>`;
   $('#theme-preference').value = window.ternestTheme.preference;
   $('#theme-preference').onchange = event => window.ternestTheme.set(event.target.value);
   const languageRow = document.createElement('div');
@@ -260,20 +318,29 @@ function renderSync() {
   $('.appearance-panel').append(languageRow);
   $('#language-preference').value = window.ternestI18n.language;
   $('#language-preference').onchange = event => window.ternestI18n.set(event.target.value);
-  for (const [id, name] of [['sync-enabled', 'syncEnabled'], ['sync-interval', 'syncIntervalSeconds'], ['auto-lock-enabled', 'autoLockEnabled'], ['auto-lock-minutes', 'autoLockMinutes']]) {
+  for (const id of ['sync-enabled', 'sync-interval', 'auto-lock-minutes']) {
     const input = document.getElementById(id);
     input.onchange = async () => {
       if (!input.reportValidity()) return;
-      const value = input.type === 'checkbox' ? input.checked : Number(input.value);
+      const patch = id === 'sync-enabled' ? { syncEnabled: input.checked } : id === 'sync-interval' ? { syncIntervalSeconds: Number(input.value) * 60 } : { autoLockEnabled: input.value !== 'never', autoLockMinutes: input.value === 'never' ? preferences.autoLockMinutes : Number(input.value) };
       input.disabled = true;
-      try { state.status = await call('preferences', { [name]: value }); if (state.view === 'sync') { renderSync(); updateChrome(); } }
+      try { state.status = await call('preferences', patch); if (state.view === 'sync') { renderSync(); updateChrome(); } }
       catch (error) { if ($('#preferences-error')) $('#preferences-error').textContent = error.message; input.disabled = false; }
     };
   }
   $('[data-action=sync-now]').disabled = !preferences.syncEnabled || !state.status.syncDirectory;
+  if (state.status?.unlocked) renderLocalTerminalSettings();
   if (!state.status?.unlocked) {
     $('.sync-panel').remove(); $('.security-panel').remove(); $('#preferences-error').remove();
     content.insertAdjacentHTML('beforeend', `<div class="panel"><p>${t('解锁保险库以管理同步与连接资料')}</p>${button(t('解锁保险库'), 'hosts-home')}</div>`);
+  }
+  const section = requestedSettingsSection && content.querySelector(settingsSectionSelectors[requestedSettingsSection]);
+  if (section) {
+    requestedSettingsSection = null;
+    section.scrollIntoView({ block: 'start' });
+    const heading = section.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
   }
 }
 function renderTerminal() {
@@ -290,12 +357,23 @@ function renderTerminal() {
   });
 }
 function createTerminal(id, title) {
-  const terminal = new Terminal({ cursorBlink: false, fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", monospace', fontSize: 14, lineHeight: 1.35, scrollback: 6000, allowProposedApi: false, theme: window.ternestTheme.terminal() });
+  const terminal = new Terminal({ cursorBlink: false, fontFamily: window.ternest.platform === 'darwin' ? '"SFMono-Regular", Menlo, monospace' : window.ternest.platform === 'win32' ? 'Consolas, "Cascadia Mono", monospace' : '"Liberation Mono", monospace', fontSize: 14, lineHeight: 1.35, scrollback: 6000, allowProposedApi: false, theme: window.ternestTheme.terminal() });
   const fit = new FitAddon.FitAddon(); terminal.loadAddon(fit);
   const element = document.createElement('div'); element.className = 'terminal-container';
   const session = { terminal, fit, element, title, kind: 'ssh', connected: false, closed: false, opened: false };
   terminal.onData(data => { if (session.connected) window.ternest.input(id, data); });
   terminal.onResize(({ cols, rows }) => window.ternest.resize(id, cols, rows));
+  terminal.onSelectionChange(() => {
+    if (session.kind !== 'local' || !state.status?.unlocked || !state.status.preferences?.localTerminalCopyPaste) return;
+    const text = terminal.getSelection();
+    if (text) call('localClipboardWrite', { id, text }).catch(error => toast(error.message));
+  });
+  element.addEventListener('contextmenu', event => {
+    if (session.kind !== 'local' || !state.status?.unlocked || !state.status.preferences?.localTerminalCopyPaste) return;
+    event.preventDefault();
+    call('localClipboardRead', { id }).then(({ text }) => { if (state.status?.unlocked && session.connected) terminal.paste(text); }).catch(error => toast(error.message));
+  });
+  terminal.onBell(() => { if (session.kind === 'local' && state.status?.unlocked && state.status.preferences?.localTerminalBell) call('localTerminalBell', { id }).catch(() => {}); });
   terminal.attachCustomKeyEventHandler(event => {
     if (event.type === 'keydown' && (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'KeyV') {
       navigator.clipboard.readText().then(text => terminal.paste(text)).catch(() => toast(t('请使用终端右键菜单或系统粘贴快捷键'))); return false;
@@ -329,6 +407,7 @@ async function connectLocal() {
     createTerminal(result.id, result.title);
     const session = state.sessions.get(result.id);
     session.kind = 'local'; session.connected = true;
+    applyLocalTerminalSettings(session);
     setView('terminal');
     await call('attachLocal', { id: result.id });
   } catch (error) {
@@ -349,14 +428,16 @@ async function closeSession(id) {
   } else render();
 }
 let closeModal;
-function modal({ title, body, input = false, inputLabel = '', inputType = 'password', inputValue = '', accept = t('确定'), cancel = t('取消') }) {
+function modal({ title, body, input = false, inputLabel = '', inputType = 'password', inputValue = '', accept = t('确定'), cancel = t('取消'), choices }) {
   closeModal?.({ accepted: false });
   return new Promise(resolve => {
     const root = $('#modal-root');
-    root.innerHTML = `<dialog class="native-dialog"><form method="dialog"><h2>${escape(title)}</h2><p>${escape(body)}</p>${input ? `<div class="field"><label for="modal-input">${escape(inputLabel)}</label><input id="modal-input" type="${inputType === 'text' ? 'text' : 'password'}" value="${escape(inputValue)}" maxlength="4096" autocomplete="off"></div>` : ''}<div class="modal-actions"><button class="button" value="cancel">${escape(cancel)}</button><button class="button primary" value="accept">${escape(accept)}</button></div></form></dialog>`;
+    root.innerHTML = `<dialog class="native-dialog ${choices ? 'file-conflict-dialog' : ''}" aria-labelledby="modal-title"><form method="dialog"><h2 id="modal-title">${escape(title)}</h2>${choices ? `<button type="button" class="icon-button modal-close" aria-label="${t('关闭')}">${icon('x')}</button>` : ''}<p>${escape(body)}</p>${input ? `<div class="field"><label for="modal-input">${escape(inputLabel)}</label><input id="modal-input" type="${inputType === 'text' ? 'text' : 'password'}" value="${escape(inputValue)}" maxlength="4096" autocomplete="off"></div>` : ''}<div class="modal-actions">${choices ? choices.map(choice => `<button class="button ${choice.kind === 'primary' ? 'primary' : choice.kind === 'danger' ? 'conflict-stop' : ''}" value="${escape(choice.value)}" ${choice.disabled ? 'disabled' : ''}>${escape(choice.label)}</button>`).join('') : `<button class="button" value="cancel">${escape(cancel)}</button><button class="button primary" value="accept">${escape(accept)}</button>`}</div></form></dialog>`;
     const dialog = root.querySelector('dialog');
+    enhancePasswordFields(dialog);
     closeModal = result => { closeModal = null; root.innerHTML = ''; resolve(result); };
-    dialog.onclose = () => closeModal?.({ accepted: dialog.returnValue === 'accept', value: $('#modal-input')?.value || '' });
+    dialog.onclose = () => closeModal?.({ accepted: dialog.returnValue === 'accept', value: $('#modal-input')?.value || '', action: dialog.returnValue || 'stop' });
+    dialog.querySelector('.modal-close')?.addEventListener('click', () => dialog.close('stop'));
     dialog.showModal();
   });
 }
@@ -372,9 +453,11 @@ async function removeRecord(type, id) {
   await call('remove', { type, id }); await refresh(); toast(t('已删除'));
 }
 async function handleAction(action, id) {
+  if (action === 'favorite-host') return toggleHostFavorite(id);
   if (action === 'settings') return setView('sync');
   if (action === 'close-settings') {
     settingsOpen = false;
+    requestedSettingsSection = null;
     if (state.view === 'sync') return setView(state.status?.unlocked && state.sessions.get(state.activeSession)?.connected ? state.sessions.get(state.activeSession).workspaceView || 'terminal' : 'hosts');
     updateChrome(); return;
   }
@@ -383,14 +466,14 @@ async function handleAction(action, id) {
   if (action === 'cancel-form') { editing = false; return render(); }
   if (action === 'restore') return restore();
   if (action === 'connect') return connect(id);
-  if (action === 'hosts-home') return setView('hosts');
+  if (action === 'hosts-home') return setView(managementView);
   if (action === 'local-terminal') return connectLocal();
   if (action === 'open-sftp') return openWorkspaceView('sftp');
   if (action === 'workspace-terminal') return openWorkspaceView('terminal');
   if (action === 'close-session') return closeSession(id);
   if (action === 'session') { state.activeSession = id; return openWorkspaceView(state.sessions.get(id)?.workspaceView || 'terminal'); }
   if (action.startsWith('remove-')) return removeRecord(action.slice(7), id);
-  if (action === 'import-key') { state.status = await call('importKey'); render(); return; }
+  if (action === 'import-key') return openLibraryForm('keys');
   if (action === 'choose-sync') { state.status = await call('chooseSync'); render(); return; }
   if (action === 'sync-now') { state.status = await call('sync'); render(); toast(state.status.syncError || t('同步完成')); return; }
   if (action === 'export') { const result = await call('export'); if (!result.canceled) toast(t('已导出加密保险库')); return; }
@@ -406,11 +489,12 @@ async function handleAction(action, id) {
   }
 }
 document.addEventListener('click', event => {
-  const button = event.target.closest('[data-action]'); if (!button) return;
+  const button = event.target.closest('[data-action]'); if (!button || button.disabled) return;
   handleAction(button.dataset.action, button.dataset.id).catch(error => toast(error.message));
 });
 window.ternest.subscribe(message => {
   if (message.event === 'navigate' && ['sync', 'hosts', 'sftp', 'forwards'].includes(message.view)) {
+    if (message.view === 'sync') requestedSettingsSection = Object.hasOwn(settingsSectionSelectors, message.section) ? message.section : null;
     if (message.view === 'sftp') openWorkspaceView('sftp').catch(error => toast(error.message)); else setView(message.view);
     return;
   }
@@ -437,7 +521,7 @@ window.ternest.subscribe(message => {
   if (message.event === 'trustExpired') { closeModal?.({ accepted: false }); toast(t('指纹确认超时，请重新连接')); }
   if (message.event === 'changed') refresh(!['terminal', 'sftp', 'forwards'].includes(state.view)).catch(error => toast(error.message));
   if (message.event === 'locked') {
-    if (state.status?.unlocked) lockedWorkspace = { view: state.view, activeSession: state.activeSession, query: state.query, group: state.group, selectedHost: state.selectedHost };
+    if (state.status?.unlocked) lockedWorkspace = { view: state.view, activeSession: state.activeSession, query: state.query, group: state.group, favoritesOnly: state.favoritesOnly, selectedHost: state.selectedHost };
     state.status = { exists: true, unlocked: false };
     closeModal?.({ accepted: false });
     editing = false;
@@ -448,14 +532,21 @@ window.ternest.subscribe(message => {
   }
 });
 document.querySelectorAll('[data-view]').forEach(item => item.onclick = () => setView(item.dataset.view));
-$('#new-button').onclick = () => renderHostForm();
+$('#new-button').onclick = () => state.view === 'vpn' ? importVpnProfile() : state.view === 'forwards' ? openForwardEditor() : ['keys', 'snippets'].includes(state.view) ? openLibraryForm(state.view) : renderHostForm();
+$('#vpn-manual-button').onclick = () => openManualVpn();
 $('#lock-button').onclick = () => call('lock').catch(error => toast(error.message));
 $('#session-nav').onclick = event => {
   const close = event.target.closest('[data-close]');
   if (close) return closeSession(close.dataset.close).catch(error => toast(error.message));
   const item = event.target.closest('[data-session]'); if (item) { state.activeSession = item.dataset.session; openWorkspaceView('terminal').catch(error => toast(error.message)); }
 };
-$('#search').oninput = event => { state.query = event.target.value; if (['hosts', 'favorites'].includes(state.view)) renderHosts(); };
+function renderSearchResults() {
+  if (state.view === 'vpn') return renderVpn();
+  if (state.view === 'forwards') renderForwardRows();
+  else if (['keys', 'snippets'].includes(state.view)) renderLibrary(state.view);
+  else if (state.view === 'hosts') renderHosts();
+}
+$('#search').oninput = event => { state.query = event.target.value; renderSearchResults(); };
 window.addEventListener('resize', fitActiveTerminal);
 $('#workspace-tabs').onkeydown = event => {
   const tabs = [...$('#workspace-tabs').querySelectorAll('[role=tab]')];
@@ -475,7 +566,7 @@ document.addEventListener('keydown', event => {
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.target.closest('input,textarea,select,[contenteditable="true"],dialog') && !$('.search').hidden && !editing) {
     event.preventDefault(); $('#search').focus();
   }
-  if (event.key === 'Escape' && event.target === $('#search')) { $('#search').value = ''; state.query = ''; renderHosts(); $('#search').blur(); }
+  if (event.key === 'Escape' && event.target === $('#search')) { $('#search').value = ''; state.query = ''; renderSearchResults(); $('#search').blur(); }
 });
 refresh().catch(error => toast(error.message));
 

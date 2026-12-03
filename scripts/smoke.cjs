@@ -8,7 +8,7 @@ const os = require('node:os');
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-e2e-'));
   const profile = path.join(root, 'profile');
-  const backup = path.join(root, 'backup.harbor');
+  const backup = path.join(root, 'backup.ternest');
   const sync = path.join(root, 'sync');
   await fs.mkdir(sync);
   await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
@@ -93,7 +93,7 @@ async function main() {
     await expect(page.locator('.break-path')).toHaveText(sync);
     await app.evaluate(({ dialog }, filename) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename }); }, backup);
     await page.getByRole('button', { name: '导出加密文件', exact: true }).click();
-    await expect.poll(async () => fs.readFile(backup, 'utf8').catch(() => '')).toContain('"format":"harbor"');
+    await expect.poll(async () => fs.readFile(backup, 'utf8').catch(() => '')).toContain('"format":"ternest"');
     const encrypted = await fs.readFile(backup, 'utf8');
     if (encrypted.includes('local-ssh-test-password') || encrypted.includes('127.0.0.1')) throw new Error('备份含明文资料');
     await page.locator('#lock-button').click();

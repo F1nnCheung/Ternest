@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="获取 Ternest 的 macOS Intel、Apple Silicon 和 Windows x64 安装包，查看最新公开版本与历史版本。">
+  <meta name="theme-color" content="#f7f9fc">
+  <title>下载 Ternest — 最新版本与历史版本</title>
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="releases.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header wrap"><a class="brand" href="index.html" aria-label="Ternest 首页"><img src="assets/mark.svg" width="32" height="32" alt=""><span>Ternest</span></a><nav aria-label="主导航"><a href="index.html#features">功能</a><a href="downloads.html" aria-current="page">下载</a><a href="https://github.com/F1nnCheung/Ternest">GitHub <span aria-hidden="true">↗</span></a></nav></header>
+  <main id="main" class="wrap download-main" tabindex="-1">
+    <header class="download-heading"><p class="product-label"><span class="connection-dot" aria-hidden="true"></span>Ternest 下载</p><h1>选好版本，<br>开始连接。</h1><p>为你的电脑选择安装包。每一份下载都来自项目的 GitHub 发布页。</p><a class="text-link" href="#history">查看历史版本</a></header>
+    <section id="latest" class="latest-section" aria-labelledby="latest-title"><div class="release-heading"><h2 id="latest-title">最新公开版本</h2><span class="release-state" data-release-state role="status">正在读取公开版本…</span></div>
+      <div class="download-platforms">
+        <article class="platform-download" data-platform="mac-arm"><span class="platform-symbol" aria-hidden="true">⌘</span><h3>macOS</h3><p class="architecture">Apple Silicon</p><p class="platform-description">适用于 M 系列芯片的 Mac</p><div class="asset-action" data-asset-action><span class="muted">正在检查安装包…</span></div></article>
+        <article class="platform-download" data-platform="mac-intel"><span class="platform-symbol" aria-hidden="true">⌘</span><h3>macOS</h3><p class="architecture">Intel</p><p class="platform-description">适用于 Intel 处理器的 Mac</p><div class="asset-action" data-asset-action><span class="muted">正在检查安装包…</span></div></article>
+        <article class="platform-download" data-platform="windows"><span class="platform-symbol windows-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><h3>Windows</h3><p class="architecture">x64</p><p class="platform-description">安装版与免安装版按发布情况提供</p><div class="asset-action" data-asset-action><span class="muted">正在检查安装包…</span></div></article>
+      </div>
+      <div class="release-notice" data-release-notice hidden></div>
+      <noscript><p>版本列表需要 JavaScript。你也可以直接访问 <a href="https://github.com/F1nnCheung/Ternest/releases">GitHub 发布页</a>。</p></noscript>
+    </section>
+    <section class="install-help" aria-labelledby="install-title"><h2 id="install-title">安装前，了解这几件事。</h2><div class="install-columns"><details><summary>Mac 提示无法验证开发者？</summary><p>当前构建尚未经过 Apple Developer ID 签名与公证。确认安装包来自本项目后，按 macOS 提示在“系统设置 → 隐私与安全性”中允许打开。若提示文件损坏，请先核对发布页的校验值并重新下载。</p><a href="https://github.com/F1nnCheung/Ternest#安装与下载">查看完整安装说明</a></details><details><summary>Intel 和 Apple Silicon 怎么选？</summary><p>打开苹果菜单的“关于本机”。显示“芯片 Apple M…”时选择 Apple Silicon；显示“处理器 Intel…”时选择 Intel。</p></details><details><summary>VPN 可以直接使用吗？</summary><p>支持 .ovpn（TUN）和 WireGuard 配置导入或手动录入。连接需独立安装对应引擎；Windows 还需相应驱动。不提供 VPN 账号或服务器，暂不支持 IKEv2/IPsec 或专用企业登录。</p></details></div></section>
+    <section id="history" class="history-section" aria-labelledby="history-title"><div class="release-heading"><div><h2 id="history-title">历史版本</h2><p class="muted">按发布时间排列的正式版本，点击安装包名称即可下载。</p></div><a class="text-link" href="https://github.com/F1nnCheung/Ternest/releases">GitHub 发布页 <span aria-hidden="true">↗</span></a></div><div class="release-history" data-release-history aria-live="polite"><p class="muted">正在读取版本记录…</p></div><button class="button" type="button" data-more-releases hidden>加载更早版本</button></section>
+    <section class="source-download"><div><h2>也可以从源码开始。</h2><p>源码、构建步骤和问题反馈都在 GitHub。Linux 暂未提供安装包。</p></div><a class="button" href="https://github.com/F1nnCheung/Ternest#从源码运行">查看构建说明</a></section>
+  </main>
+  <footer class="site-footer wrap"><a class="brand" href="index.html"><img src="assets/mark.svg" width="28" height="28" alt=""><span>Ternest</span></a><p>本地优先，开源共建。</p><nav aria-label="页脚"><a href="https://github.com/F1nnCheung/Ternest/blob/main/LICENSE">MIT 许可</a><a href="notices.txt">第三方声明</a><a href="https://github.com/F1nnCheung/Ternest/issues">反馈问题</a></nav></footer>
+</body>
+</html>

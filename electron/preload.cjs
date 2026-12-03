@@ -1,12 +1,17 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-const allowed = new Set(['status', 'create', 'restore', 'unlock', 'lock', 'save', 'remove', 'importKey', 'chooseSync', 'sync', 'export', 'connect', 'connectLocal', 'attachLocal', 'disconnect', 'trust', 'sendSnippet', 'sftpList', 'sftpMkdir', 'sftpRename', 'sftpRemove', 'sftpUpload', 'sftpDownload', 'sftpCancel', 'sftpUploadFolder', 'sftpUploadPath', 'sftpDownloadTo', 'localList', 'localChoose', 'localOpen']);
+const allowed = new Set(['status', 'create', 'restore', 'unlock', 'lock', 'save', 'favoriteHost', 'remove', 'importKey', 'chooseSync', 'sync', 'export', 'connect', 'connectLocal', 'attachLocal', 'disconnect', 'trust', 'sendSnippet', 'sftpList', 'sftpMkdir', 'sftpRename', 'sftpRemove', 'sftpUpload', 'sftpDownload', 'sftpCancel', 'sftpUploadFolder', 'sftpUploadPath', 'sftpDownloadTo', 'localList', 'localChoose', 'localOpen', 'vpnMacHelper']);
 contextBridge.exposeInMainWorld('ternest', {
+  platform: process.platform,
+  macVpnSystemHelper: process.argv.includes('--ternest-mac-vpn-system-helper'),
   call(action, payload) {
-    if (!['shellDirectory', 'shellChangeDirectory', 'preferences', 'appearance', 'localMkdir', 'forwardList', 'forwardStart', 'forwardStop'].includes(action) && !allowed.has(action)) return Promise.reject(new Error('操作不支持'));
+    if (action === 'vpnAuthorize') return ipcRenderer.invoke('ternest:action', action, payload);
+    if (!['localClipboardRead', 'localClipboardWrite', 'localTerminalBell', 'vpnStatus', 'vpnRuntimeHelp', 'vpnImport', 'vpnSave', 'vpnCancelImport', 'vpnConnect', 'vpnDisconnect', 'shellDirectory', 'shellChangeDirectory', 'preferences', 'appearance', 'localMkdir', 'forwardList', 'forwardStart', 'forwardStop'].includes(action) && !allowed.has(action)) return Promise.reject(new Error('操作不支持'));
     return ipcRenderer.invoke('ternest:action', action, payload);
   },
   filePath(file) { return webUtils.getPathForFile(file); },
+  vpnInput(data) { ipcRenderer.send('ternest:vpn-input', data); },
+  vpnResize(cols, rows) { ipcRenderer.send('ternest:vpn-resize', cols, rows); },
   activity() { ipcRenderer.send('ternest:activity'); },
   input(id, data) { ipcRenderer.send('ternest:input', id, data); },
   resize(id, columns, rows) { ipcRenderer.send('ternest:resize', id, columns, rows); },
