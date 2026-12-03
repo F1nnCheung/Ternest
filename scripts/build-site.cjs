@@ -10,4 +10,6 @@ fs.copyFileSync(path.join(root, 'ui/assets/logo.svg'), path.join(output, 'assets
 fs.copyFileSync(path.join(root, 'docs/images/hosts.png'), path.join(output, 'assets/hosts.png'));
 fs.copyFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(output, 'notices.txt'));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));
+const helpPages = require('./build-help.cjs').buildHelp(output);
 console.log(`Ternest website built: ${output}`);
+console.log(`Help pages generated from Markdown: ${helpPages}`);

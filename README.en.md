@@ -8,7 +8,7 @@ Connect to your servers. Keep your connection data in your hands.
 
 Ternest is a local-first SSH and SFTP desktop workspace for remote and local terminals, file transfers, TCP forwarding, and VPN profiles. Connection details stay in your encrypted vault. No Ternest account is required.
 
-[Product website](https://f1nncheung.github.io/Ternest/) · [Releases and downloads](https://github.com/F1nnCheung/Ternest/releases) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/F1nnCheung/Ternest/issues)
+[Product website](https://f1nncheung.github.io/Ternest/) · [Illustrated user guide (Chinese)](https://f1nncheung.github.io/Ternest/help/) · [Releases and downloads](https://github.com/F1nnCheung/Ternest/releases) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/F1nnCheung/Ternest/issues)
 
 ![Ternest host management in English](docs/images/hosts.en.png)
 

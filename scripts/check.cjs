@@ -22,8 +22,10 @@ if (process.platform !== 'win32') require('node:child_process').execFileSync('/b
 new Function(fs.readFileSync('scripts/verify-mac-signature.cjs', 'utf8'));
 new Function(fs.readFileSync('website/releases.js', 'utf8'));
 new Function(fs.readFileSync('scripts/build-site.cjs', 'utf8'));
+new Function(fs.readFileSync('scripts/build-help.cjs', 'utf8'));
 new Function(fs.readFileSync('scripts/build-icons.cjs', 'utf8'));
 new Function(fs.readFileSync('scripts/readme-screenshots.cjs', 'utf8'));
+new Function(fs.readFileSync('scripts/manual-screenshots.cjs', 'utf8'));
 new Function(fs.readFileSync('scripts/sftp-conflicts.cjs', 'utf8'));
 new Function(fs.readFileSync('scripts/helpers/password-field.cjs', 'utf8'));
 new Function(fs.readFileSync('scripts/release-checksums.cjs', 'utf8'));

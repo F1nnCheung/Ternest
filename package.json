@@ -24,6 +24,7 @@
     "build:site": "node scripts/build-site.cjs",
     "build:icons": "node scripts/build-icons.cjs",
     "docs:screenshots": "node scripts/readme-screenshots.cjs",
+    "docs:manual": "node scripts/manual-screenshots.cjs",
     "test:site": "node scripts/site-smoke.cjs",
     "test:e2e": "node scripts/smoke.cjs",
     "test:ssh": "node scripts/ssh-security.cjs",

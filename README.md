@@ -8,7 +8,7 @@
 
 Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本机终端、文件传输、端口转发和 VPN 配置管理放在一起。连接资料保存在自己的加密保险库中，无需注册项目账号。
 
-[产品介绍网站](https://f1nncheung.github.io/Ternest/) · [版本与下载](https://github.com/F1nnCheung/Ternest/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/F1nnCheung/Ternest/issues)
+[产品介绍网站](https://f1nncheung.github.io/Ternest/) · [图文使用手册](https://f1nncheung.github.io/Ternest/help/) · [版本与下载](https://github.com/F1nnCheung/Ternest/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/F1nnCheung/Ternest/issues)
 
 ![Ternest 中文主机管理界面](docs/images/hosts.png)
 

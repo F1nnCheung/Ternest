@@ -15,7 +15,7 @@ async function main() {
   const server = http.createServer(async (request, response) => {
     try {
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-      const filename = path.resolve(output, `.${pathname === '/' ? '/index.html' : pathname}`);
+      const filename = path.resolve(output, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
       if (!filename.startsWith(output + path.sep)) throw new Error('Outside site');
       response.setHeader('Content-Type', mime[path.extname(filename)] || 'text/plain');
       response.end(await fs.readFile(filename));
@@ -27,13 +27,14 @@ async function main() {
     const base = `http://127.0.0.1:${server.address().port}`;
     app = await electron.launch({ args: [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root }, timeout: 60000 });
     const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.removeAllListeners('will-navigate'));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     let mode = 'empty';
     const repository = 'https://github.com/F1nnCheung/Ternest';
-    function asset(name, tag = 'v0.11.8') { return { name, size: 120 * 1024 * 1024, browser_download_url: `${repository}/releases/download/${tag}/${encodeURIComponent(name)}` }; }
+    function asset(name, tag = 'v1.0.0') { return { name, size: 120 * 1024 * 1024, browser_download_url: `${repository}/releases/download/${tag}/${encodeURIComponent(name)}` }; }
     function release(tag, assets = []) { return { tag_name: tag, name: tag, published_at: '2026-12-03T03:00:00Z', html_url: `${repository}/releases/tag/${tag}`, assets }; }
-    const current = release('v0.11.8', [asset('Ternest-0.11.8-macOS-x64.dmg'), asset('Ternest-0.11.8-Windows-x64-Setup.exe'), asset('Ternest-0.11.8-Windows-x64-Portable.exe'), { name: 'unsafe.exe', browser_download_url: 'https://untrusted.example/unsafe.exe' }]);
+    const current = release('v1.0.0', [asset('Ternest-1.0.0-macOS-x64.dmg'), asset('Ternest-1.0.0-Windows-x64-Setup.exe'), asset('Ternest-1.0.0-Windows-x64-Portable.exe'), asset('Ternest-1.0.0-macOS-arm64.dmg'), { name: 'unsafe.exe', browser_download_url: 'https://untrusted.example/unsafe.exe' }]);
     await page.route('https://api.github.com/repos/F1nnCheung/Ternest/releases?**', async route => {
       const pageNumber = Number(new URL(route.request().url()).searchParams.get('page'));
       if (mode === 'error') return route.fulfill({ status: 503, body: '{}' });
@@ -68,26 +69,86 @@ async function main() {
     await page.goto(`${base}/downloads.html`);
     await expect(page.locator('[data-release-history]')).toContainText('目前没有公开的正式版本');
     await noOverflow(); await linksResolve();
-    await page.screenshot({ path: path.join(screenshots, 'downloads-mobile.png'), fullPage: true, scale: 'css' });
+    await expect(page.locator('.platform-download')).toHaveCount(2);
     await viewport(1440); await noOverflow();
-    await page.screenshot({ path: path.join(screenshots, 'downloads-desktop.png'), fullPage: true, scale: 'css' });
     mode = 'published'; await page.reload();
-    await expect(page.locator('#latest-title')).toHaveText('最新版本 v0.11.8');
-    await expect(page.locator('[data-platform=mac-intel] a')).toHaveAttribute('href', current.assets[0].browser_download_url);
-    await expect(page.locator('[data-platform=mac-arm]')).toContainText('此版本暂无该平台安装包');
-    await expect(page.locator('[data-platform=windows] a.button')).toHaveText('下载安装版');
-    await expect(page.locator('[data-platform=windows] a.text-link')).toHaveText('下载免安装版');
+    await expect(page.locator('#latest-title')).toHaveText('最新版本 v1.0.0');
+    await expect(page.locator('.platform-download')).toHaveCount(2);
+    const macButton = page.locator('[data-platform=mac] button');
+    const windowsButton = page.locator('[data-platform=windows] button');
+    await expect(macButton).toHaveText('下载 macOS 版');
+    await expect(windowsButton).toHaveText('下载 Windows 版');
+    const buttons = await page.locator('.platform-download button').evaluateAll(nodes => nodes.map(node => { const rect = node.getBoundingClientRect(); return {top:rect.top,height:rect.height}; }));
+    expect(buttons[0].top).toBe(buttons[1].top);
+    expect(buttons[0].height).toBe(buttons[1].height);
+    await page.screenshot({ path: path.join(screenshots, 'downloads-desktop.png'), fullPage: true, scale: 'css' });
+    await macButton.click();
+    const picker = page.locator('.download-picker');
+    const confirmation = picker.locator('[data-confirm-download]');
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('h2')).toHaveText('下载 macOS 版');
+    await expect(page.locator('#download-version')).toHaveValue('v1.0.0');
+    await expect(picker.locator('input[value=mac-arm]')).toBeChecked();
+    await expect(confirmation).toHaveAttribute('href', current.assets[3].browser_download_url);
+    await picker.getByLabel('Intel', { exact: false }).check();
+    await expect(confirmation).toHaveAttribute('href', current.assets[0].browser_download_url);
+    await expect(picker.locator('[data-package-file]')).toHaveText(current.assets[0].name);
+    await expect(picker.locator('[data-picker-notes]')).toHaveAttribute('href', current.html_url);
+    await page.locator('#download-version').selectOption('v0.10.19');
+    await expect(confirmation).toBeHidden();
+    await expect(confirmation).not.toHaveAttribute('href');
+    await expect(picker.locator('input:disabled')).toHaveCount(2);
+    await expect(picker.locator('[data-package-file]')).toContainText('请选择其他版本');
+    await page.locator('#download-version').selectOption('v1.0.0');
+    await expect(confirmation).toHaveAttribute('href', current.assets[3].browser_download_url);
+    await page.keyboard.press('Escape');
+    await expect(picker).not.toBeVisible();
+    await expect(macButton).toBeFocused();
+    await windowsButton.press('Enter');
+    await expect(picker.locator('h2')).toHaveText('下载 Windows 版');
+    await expect(picker.locator('input[value=setup]')).toBeChecked();
+    await expect(confirmation).toHaveAttribute('href', current.assets[1].browser_download_url);
+    await picker.locator('input[value=setup]').press('ArrowRight');
+    await expect(picker.locator('input[value=portable]')).toBeChecked();
+    await expect(confirmation).toHaveAttribute('href', current.assets[2].browser_download_url);
+    await page.keyboard.press('Tab');
+    await expect(picker.locator('[data-picker-more]')).toBeFocused();
+    await page.screenshot({ path: path.join(screenshots, 'download-picker-desktop.png'), scale: 'css' });
+    await picker.getByRole('button', { name: '关闭下载选择' }).click();
+    await expect(windowsButton).toBeFocused();
     await expect(page.locator('a[href*="untrusted.example"]')).toHaveCount(0);
     await expect(page.locator('.release-row')).toHaveCount(20);
-    await page.locator('[data-more-releases]').click();
+    await macButton.click();
+    mode = 'error';
+    await picker.locator('[data-picker-more]').click();
+    await expect(picker.locator('[data-picker-more]')).toHaveText('重试读取版本');
+    await expect(confirmation).toHaveAttribute('href', current.assets[3].browser_download_url);
+    mode = 'published';
+    await picker.locator('[data-picker-more]').click();
     await expect(page.locator('.release-row')).toHaveCount(21);
-    await expect(page.locator('.release-row').last().locator('.release-assets a')).toHaveText('macOS Apple Silicon120.0 MB');
+    await expect(page.locator('#download-version option')).toHaveCount(21);
+    await page.locator('#download-version').selectOption('v0.9.0');
+    await expect(picker.locator('input[value=mac-intel]')).toBeDisabled();
+    await expect(picker.locator('input[value=mac-arm]')).toBeChecked();
+    await expect(confirmation).toHaveAttribute('href', `${repository}/releases/download/v0.9.0/Ternest-0.9.0-arm64.dmg`);
     await expect(page.locator('[data-more-releases]')).toBeHidden();
+    await expect(picker.locator('[data-picker-more]')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await page.locator('.release-row').last().getByRole('button', { name: 'macOS', exact: true }).click();
+    await expect(page.locator('#download-version')).toHaveValue('v0.9.0');
     await viewport(390, 844); await noOverflow();
+    expect(await picker.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: path.join(screenshots, 'download-picker-mobile.png'), scale: 'css' });
+    await page.keyboard.press('Escape');
+    await page.locator('#latest').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(screenshots, 'downloads-mobile.png'), fullPage: true, scale: 'css' });
     await page.goto(base);
-    await expect(page.locator('[data-latest-link]')).toContainText('v0.11.8');
-    await expect(page.locator('[data-quick-downloads] a')).toHaveCount(2);
-    await expect(page.locator('[data-quick-downloads] a').first()).toHaveAttribute('href', current.assets[0].browser_download_url);
+    await expect(page.locator('[data-latest-link]')).toContainText('v1.0.0');
+    await expect(page.locator('[data-quick-downloads] button')).toHaveCount(2);
+    await page.locator('[data-quick-downloads]').getByRole('button', { name: '下载 macOS 版' }).click();
+    await expect(page.locator('.download-picker')).toBeVisible();
+    await expect(page.locator('[data-confirm-download]')).toHaveAttribute('href', current.assets[3].browser_download_url);
+    await page.keyboard.press('Escape');
     mode = 'error'; await page.goto(`${base}/downloads.html`);
     await expect(page.locator('[data-release-state]')).toHaveText('暂时无法读取公开版本');
     await expect(page.locator('[data-release-notice] a')).toHaveAttribute('href', `${repository}/releases`);
@@ -100,8 +161,33 @@ async function main() {
     await expect(page.locator('.skip-link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#main')).toBeFocused();
+    await page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '手册', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText('帮助中心');
+    await expect(page.locator('.help-mobile-nav')).toBeVisible();
+    await page.locator('.help-mobile-nav summary').click();
+    await page.getByRole('navigation', { name: '移动版手册章节', exact: true }).getByRole('link', { name: '终端与文件传输', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText('终端与文件传输');
+    const helpNames = (await fs.readdir(path.join(output, 'help'))).filter(name => name.endsWith('.html'));
+    expect(helpNames).toHaveLength(9);
+    for (const width of [1440, 390]) {
+      await viewport(width, width === 390 ? 844 : 1000);
+      for (const filename of helpNames) {
+        await page.goto(`${base}/help/${filename}`);
+        await expect(page.locator('h1')).toHaveCount(1);
+        await expect(page.locator('.help-article')).toBeVisible();
+        await noOverflow(); await linksResolve();
+        await expect(page.locator('a[href$=".md"], a[href*="github.com/F1nnCheung/Ternest/tree/"]')).toHaveCount(0);
+        if (width === 1440) await expect(page.getByRole('navigation', { name: '手册章节', exact: true }).locator('[aria-current=page]')).toHaveCount(1);
+        else await expect(page.locator('.help-mobile-nav')).toBeVisible();
+        for (const image of await page.locator('.help-figure img').all()) {
+          await image.scrollIntoViewIfNeeded();
+          await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+        }
+        if (filename === 'files.html') await page.screenshot({ path: path.join(screenshots, `help-files-${width}.png`), fullPage: true, scale: 'css' });
+      }
+    }
     expect(errors).toEqual([]);
-    console.log(JSON.stringify({ result: 'passed', checks: ['desktop and mobile layouts', 'local links and screenshot load', 'honest empty release state', 'latest release asset links and missing architecture', 'Windows installer and portable options', 'paginated historical releases', 'unsafe download URL rejection', 'network failure and retry', 'keyboard skip link'], screenshots, limitation: 'Release responses are fixtures; no artifacts are uploaded or downloaded' }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['two system cards with aligned actions', 'macOS chip and Windows package choices in one modal', 'version changes clear stale download URLs and disable missing packages', 'keyboard selection, Escape and focus restoration', 'desktop and mobile dialog layouts', 'homepage and historical downloads use the same picker', 'paginated versions load and retry inside the dialog', 'local links and screenshot load', 'honest empty release state', 'unsafe download URL rejection', 'network failure and retry', 'keyboard skip link', 'nine Markdown help pages render as HTML with working local chapter links and demonstration images', 'desktop sidebar, mobile chapter menu and no Markdown/GitHub directory redirects'], screenshots, limitation: 'Release responses are fixtures; no artifacts are uploaded or downloaded' }, null, 2));
   } finally {
     if (app) await app.close();
     await new Promise(resolve => server.close(resolve));
