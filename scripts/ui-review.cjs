@@ -65,7 +65,7 @@ async function main() {
     await expect(page.locator('.host-row')).toHaveCount(fixtures.length);
     for (const language of ['en', 'zh-CN']) {
       await page.evaluate(language => window.ternestI18n.set(language), language);
-      await page.locator('.host-row').filter({ hasText: fixtures[3].name }).click();
+      await page.locator('.host-row').filter({ hasText: fixtures[3].name }).locator('.host-label').click();
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => window.ternestTheme.set(theme), theme);
         const rows = await page.locator('.host-facts > div').evaluateAll(rows => rows.map(row => {
@@ -124,7 +124,7 @@ async function main() {
     if (rowHeights.some(height => height !== 64)) throw new Error(`Inconsistent host row heights: ${rowHeights.join(', ')}`);
     const visibleNames = await page.locator('.host-name').allTextContents();
     await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
-    await page.locator('.host-row').nth(1).click();
+    await page.locator('.host-row').nth(1).locator('.host-label').click();
     await expect(page.locator('.inspector-title')).toHaveText(visibleNames[1]);
     await page.locator('.host-row').nth(1).focus();
     await page.keyboard.press('ArrowDown');
@@ -138,7 +138,7 @@ async function main() {
     await page.locator('#group-filter').selectOption({ label: '生产环境' });
     await expect(page.locator('.host-row')).toHaveCount(2);
     await page.locator('#group-filter').selectOption('');
-    await page.locator('.host-row').filter({ hasText: fixtures[0].name }).click();
+    await page.locator('.host-row').filter({ hasText: fixtures[0].name }).locator('.host-label').click();
     await checkOverflow();
     await capture('hosts');
     await expect(page.locator('#nav [data-view="favorites"]')).toHaveCount(0);
@@ -169,7 +169,7 @@ async function main() {
     await page.locator('#favorite-filter').click();
     await checkStar(page.locator('#favorite-filter'), false);
     await expect(page.locator('.host-row')).toHaveCount(fixtures.length);
-    await page.locator('.host-row').filter({ hasText: fixtures.at(-1).name }).click();
+    await page.locator('.host-row').filter({ hasText: fixtures.at(-1).name }).locator('.host-label').click();
     await expect(page.locator('.inspector-title')).toHaveText(fixtures.at(-1).name);
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 700); });
     await expect(page.locator('.host-inspector')).toBeHidden();

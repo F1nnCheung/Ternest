@@ -86,7 +86,10 @@ async function main() {
     await expect(left.locator('.file-table-wrap')).toHaveAttribute('aria-busy', 'false');
     await expect(right.locator('.file-table-wrap')).toHaveAttribute('aria-busy', 'false');
     await row(left, 'upload.bin').dragTo(right.locator('.file-pane-footer'));
-    await expect(page.locator('#toast')).toContainText('同名文件已存在');
+    await expect(page.locator('.file-conflict-dialog')).toBeVisible();
+    await page.locator('.file-conflict-dialog [value=skip]').click();
+    await expect(page.locator('.file-transfer').first()).toContainText('已跳过');
+    expect(await fs.readFile(path.join(server.home, 'upload.bin'))).toEqual(Buffer.from([0, 255, 5, 8, 128]));
     await left.locator('.file-name').filter({ hasText: '接收目录' }).dblclick();
     await expect(left.locator('.file-name').filter({ hasText: 'remote.bin' })).toBeVisible();
     await page.getByRole('button', { name: '本机上一级', exact: true }).click();
