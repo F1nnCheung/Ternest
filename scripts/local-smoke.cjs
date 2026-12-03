@@ -64,7 +64,7 @@ async function main() {
       await expect.poll(contents).toContain(`TERNEST_SIZE_${dimensions.rows} ${dimensions.cols}`);
     }
     await page.locator('#hosts-tab').click();
-    await expect(page.locator('.sidebar')).toHaveCSS('width', '248px');
+    await expect(page.locator('.sidebar')).toHaveCSS('width', await page.evaluate(() => innerWidth <= 1040 ? '216px' : '248px'));
     await expect(page.locator('#hosts-tab')).toHaveAttribute('aria-selected', 'true');
     await page.locator('#workspace-tabs [role="tab"][data-action="session"]').click();
     await expect(page.locator('.sidebar')).toBeHidden();
@@ -84,7 +84,7 @@ async function main() {
     await page.locator('#workspace-tabs [role="tab"][aria-selected="true"]').focus();
     await page.keyboard.press('Home');
     await expect(page.locator('#hosts-tab')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.sidebar')).toHaveCSS('width', '248px');
+    await expect(page.locator('.sidebar')).toHaveCSS('width', await page.evaluate(() => innerWidth <= 1040 ? '216px' : '248px'));
     await page.keyboard.press('End');
     await expect(page.locator('.sidebar')).toBeHidden();
     await page.keyboard.press('ArrowLeft');

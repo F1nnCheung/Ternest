@@ -72,7 +72,8 @@ async function main() {
           const label = row.querySelector('dt'); const value = row.querySelector('dd');
           return { gap: value.getBoundingClientRect().left - label.getBoundingClientRect().right, fits: label.scrollWidth <= label.clientWidth && value.scrollWidth <= value.clientWidth };
         }));
-        expect(rows.every(row => row.gap >= 8 && row.fits)).toBe(true);
+        if (await page.locator('.host-inspector').isVisible()) expect(rows.every(row => row.gap >= 8 && row.fits)).toBe(true);
+        else expect(await page.evaluate(() => innerWidth <= 1040)).toBe(true);
         await capture(`host-password-details-${language}-${theme}`);
       }
     }

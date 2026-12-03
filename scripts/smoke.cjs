@@ -72,7 +72,7 @@ async function main() {
     const tabPositions = await page.locator('#workspace-tabs [role="tab"]').evaluateAll(tabs => tabs.map(tab => Math.round(tab.getBoundingClientRect().top)));
     if (new Set(tabPositions).size !== 1) throw new Error('主机和会话页签未处于同一行');
     await page.locator('#hosts-tab').click();
-    await expect(page.locator('.sidebar')).toHaveCSS('width', '248px');
+    await expect(page.locator('.sidebar')).toHaveCSS('width', await page.evaluate(() => innerWidth <= 1040 ? '216px' : '248px'));
     await expect(page.locator('.host-row')).toHaveCount(1);
     await sshTab.click();
     await expect(page.locator('.sidebar')).toBeHidden();

@@ -8,6 +8,14 @@ const { VpnConnection } = require('../lib/vpn.cjs');
 
 const profile = { name: 'Windows test', protocol: 'ovpn', config: 'client\ndev tun\nremote vpn.example.com 1194\nauth-user-pass\n<ca>\nTEST_CERTIFICATE\n</ca>\n' };
 
+async function waitFor(condition) {
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for VPN helper state');
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 async function peer(port, token) {
   const socket = net.connect(port, '127.0.0.1');
   await once(socket, 'connect');
@@ -92,19 +100,19 @@ test('Windows helper authenticates before receiving config and never echoes cred
   assert.equal(helper.messages[0].type, 'start');
   helper.send({ type: 'prompt', kind: 'username', realm: 'Auth' });
   helper.send({ type: 'prompt', kind: 'password', realm: 'Auth' });
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => session.pendingInputs.length === 2);
   session.write('user\rsecret-password\r');
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => helper.messages.length === 3);
   assert.deepEqual(helper.messages.slice(1), [{ type: 'credential', kind: 'username', realm: 'Auth', value: 'user' }, { type: 'credential', kind: 'password', realm: 'Auth', value: 'secret-password' }]);
   assert.equal(output.join('').includes('secret-password'), false);
   assert.equal(output.join('').includes('user\r'), false);
   assert.equal(session.inputBuffer, '');
   helper.send({ type: 'ready' });
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => output.join('').includes('Initialization Sequence Completed'));
   assert.match(output.join(''), /Initialization Sequence Completed/);
   const exited = new Promise(resolve => session.onExit(resolve));
   session.write('\x03');
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => helper.messages.at(-1).type === 'stop');
   assert.equal(helper.messages.at(-1).type, 'stop');
   helper.send({ type: 'exit', ok: true });
   assert.equal((await exited).exitCode, 0);
@@ -120,21 +128,21 @@ test('Windows autofill targets VPN Auth prompts, keeps passwords out of logs and
   await new Promise(resolve => helper.socket.once('data', resolve));
   helper.send({ type: 'prompt', kind: 'username', realm: 'Auth' });
   helper.send({ type: 'prompt', kind: 'password', realm: 'Auth' });
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => helper.messages.length === 3);
   assert.deepEqual(helper.messages.slice(1).map(item => item.value), ['stored-user', 'stored-secret']);
   assert.equal(output.join('').includes('stored-secret'), false);
   helper.send({ type: 'prompt', kind: 'password', realm: 'Private Key' });
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => session.pendingInputs.length === 1);
   assert.equal(helper.messages.length, 3);
   session.clearCredentials(); session.write('manual-key-password\r');
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => helper.messages.length === 4);
   assert.equal(helper.messages.at(-1).realm, 'Private Key');
   assert.equal(helper.messages.at(-1).value, 'manual-key-password');
   helper.send({ type: 'prompt', kind: 'password', realm: 'Auth' });
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => session.pendingInputs.length === 1);
   assert.equal(helper.messages.length, 4);
   session.write('manual-vpn-password\r');
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await waitFor(() => helper.messages.length === 5);
   assert.equal(helper.messages.at(-1).value, 'manual-vpn-password');
 });
 
