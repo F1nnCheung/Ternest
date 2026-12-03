@@ -74,12 +74,26 @@ button .icon, summary .icon { pointer-events: none; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--positive); flex-shrink: 0; }
 .status-dot.pending { background: #929aa5; }
 .status-dot.error { background: var(--danger); }
-.sidebar-bottom { margin-top: auto; padding-top: 16px; flex-shrink: 0; }
-.vault-caption { display: flex; align-items: center; gap: 12px; padding: 16px 12px; border-top: 1px solid var(--line); }
+.sidebar-bottom { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 16px 4px 0; border-top: 1px solid var(--line); flex-shrink: 0; }
+.vault-caption { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; padding: 8px 0; }
 .vault-caption > .icon { color: var(--muted); }
-.vault-caption > div { display: grid; gap: 4px; }
+.vault-caption > div { display: grid; gap: 4px; min-width: 0; }
 .vault-caption strong { font-size: 12px; font-weight: 500; }
 .sync-label { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.sync-label #sync-state { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar-settings { flex-shrink: 0; width: 32px; height: 32px; border-color: transparent; background: transparent; }
+.sidebar-settings.active { color: var(--blue); background: var(--surface); }
+.about-heading { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+.about-heading h2 { margin: 0 0 4px; }
+.about-heading p { margin: 0; font: 12px/1.7 var(--mono); color: var(--muted); }
+.about-heading > button { margin-left: auto; flex-shrink: 0; }
+.about-dialog { width: min(520px, calc(100vw - 32px)); }
+.about-license { font-size: 12px; color: var(--muted); }
+.about-links { display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0 24px; }
+.about-links .text-button { padding: 0; }
+.about-updates { border-top: 1px solid var(--line); padding-top: 20px; }
+.about-updates h3 { font-size: 14px; font-weight: 500; margin: 0 0 8px; }
+.about-updates [data-update-downloads] { display: flex; gap: 12px; flex-wrap: wrap; margin-block: 16px; }
 .workspace { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .workspace-tabbar { height: 44px; flex-shrink: 0; display: flex; align-items: stretch; background: var(--sidebar); border-bottom: 1px solid var(--line); padding: 0 8px; gap: 8px; }
 .workspace-tabs { flex: 1; min-width: 0; display: flex; gap: 4px; align-items: stretch; overflow-x: auto; scrollbar-width: thin; }

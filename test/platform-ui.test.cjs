@@ -82,7 +82,7 @@ function nativeContext(platform, language) {
   const messages = {};
   const electron = {
     app: { getPath: name => `/test/${name}`, getName: () => 'Ternest', getVersion: () => 'test', setName() {}, requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then() {} }), setAboutPanelOptions: options => { messages.about = options.credits; } },
-    Menu: { buildFromTemplate: value => value, setApplicationMenu() {} },
+    Menu: { buildFromTemplate: value => value, setApplicationMenu(value) { messages.menu = value; } },
     dialog: { showMessageBox: async (_window, options) => { messages.confirm = options; return { response: 0 }; } }
   };
   const main = path.resolve('electron/main.cjs');
@@ -95,6 +95,20 @@ function nativeContext(platform, language) {
 
 for (const platform of ['darwin', 'win32']) {
   for (const language of ['zh-CN', 'en']) {
+    test(`${platform} ${language} exposes six creation actions, documentation and platform-appropriate About`, () => {
+      const { messages } = nativeContext(platform, language);
+      const flatten = items => items.flatMap(item => [item, ...(Array.isArray(item.submenu) ? flatten(item.submenu) : [])]);
+      const items = flatten(messages.menu);
+      const creation = items.filter(item => /^new-(host|forward|vpn-import|vpn-manual|key|snippet)$/.test(item.id));
+      assert.equal(creation.length, 6);
+      assert.deepEqual(Array.from(creation, item => item.label), language === 'en' ? ['New host','New forwarding rule','Import VPN','New VPN','Import key','New snippet'] : ['新建主机','新建转发规则','导入 VPN','新建 VPN','导入密钥','新建命令片段']);
+      const help = items.find(item => item.id === 'help-menu');
+      assert.ok(help.submenu.some(item => item.id === 'open-documentation'));
+      assert.ok(help.submenu.some(item => item.id === 'report-issue'));
+      const aboutParent = messages.menu.find(item => item.submenu?.some?.(child => child.id === 'about-ternest'));
+      assert.equal(aboutParent.label, platform === 'darwin' ? 'Ternest' : language === 'en' ? 'Help' : '帮助');
+      assert.equal(items.filter(item => item.id === 'check-updates').length, 1);
+    });
     test(`${platform} ${language} native About and VPN confirmation omit the other platform`, async () => {
       const { context, messages } = nativeContext(platform, language);
       await vm.runInContext('action("vpnConnect", { id: "test" })', context);

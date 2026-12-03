@@ -3,6 +3,7 @@ const $ = selector => document.querySelector(selector);
 const content = $('#content');
 let settingsOpen = false;
 let requestedSettingsSection = null;
+let requestedCreation = null;
 const settingsSectionSelectors = { appearance: '.appearance-panel', sync: '.sync-panel', security: '.security-panel', 'local-terminal': '.local-terminal-panel' };
 let managementView = 'hosts';
 let workspaceNavigation = 0;
@@ -54,6 +55,10 @@ function restoreWorkspace() {
   $('#search').value = state.query;
   render(); fitActiveTerminal();
   window.dispatchEvent(new Event('ternest-unlocked'));
+  if (requestedCreation) {
+    const pending = requestedCreation; requestedCreation = null;
+    createFromMenu(pending.view, pending.creation).catch(error => toast(error.message));
+  }
 }
 function toast(message) {
   $('#toast').textContent = message; $('#toast').classList.add('show');
@@ -84,8 +89,8 @@ function setHeading(eyebrow, title, canCreate = false, isForm = editing) {
 function updateChrome() {
   $('#host-count').textContent = records('host').length;
   $('#sync-state').textContent = !state.status?.unlocked ? t('保险库已锁定') : !state.status.preferences?.syncEnabled ? t('同步已关闭') : state.status.syncError ? t('同步需要处理') : state.status.syncDirectory ? t('加密同步已开启') : t('仅保存在本机');
-  document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === state.view));
-  document.querySelectorAll('.nav-item').forEach(item => item.setAttribute('aria-current', item.dataset.view === state.view ? 'page' : 'false'));
+  document.querySelectorAll('.nav-item, .sidebar-settings').forEach(item => item.classList.toggle('active', item.dataset.view === state.view));
+  document.querySelectorAll('.nav-item, .sidebar-settings').forEach(item => item.setAttribute('aria-current', item.dataset.view === state.view ? 'page' : 'false'));
   const remoteCount = [...state.sessions.values()].filter(session => session.connected && session.kind !== 'local').length;
   const localCount = [...state.sessions.values()].filter(session => session.connected && session.kind === 'local').length;
   $('#session-count').textContent = state.sessions.size;
@@ -172,6 +177,19 @@ async function openWorkspaceView(view) {
     }
   }
   if (state.activeSession === id && state.status?.unlocked && navigation === workspaceNavigation) setView(view);
+}
+async function createFromMenu(view, creation) {
+  if (!state.status?.unlocked) {
+    requestedCreation = {view, creation};
+    setView('hosts');
+    return;
+  }
+  setView(view);
+  if (creation === 'host') renderHostForm();
+  else if (creation === 'forward') openForwardEditor();
+  else if (creation === 'vpn-import') await importVpnProfile();
+  else if (creation === 'vpn-manual') openManualVpn();
+  else if (creation === 'key' || creation === 'snippet') openLibraryForm(view);
 }
 function render() {
   updateChrome();
@@ -329,7 +347,7 @@ function renderSync() {
     };
   }
   $('[data-action=sync-now]').disabled = !preferences.syncEnabled || !state.status.syncDirectory;
-  if (state.status?.unlocked) renderLocalTerminalSettings();
+  if (state.status?.unlocked) { renderLocalTerminalSettings(); renderAboutSettings(); }
   if (!state.status?.unlocked) {
     $('.sync-panel').remove(); $('.security-panel').remove(); $('#preferences-error').remove();
     content.insertAdjacentHTML('beforeend', `<div class="panel"><p>${t('解锁保险库以管理同步与连接资料')}</p>${button(t('解锁保险库'), 'hosts-home')}</div>`);
@@ -453,6 +471,7 @@ async function removeRecord(type, id) {
   await call('remove', { type, id }); await refresh(); toast(t('已删除'));
 }
 async function handleAction(action, id) {
+  if (action === 'about') return openAbout();
   if (action === 'favorite-host') return toggleHostFavorite(id);
   if (action === 'settings') return setView('sync');
   if (action === 'close-settings') {
@@ -493,7 +512,9 @@ document.addEventListener('click', event => {
   handleAction(button.dataset.action, button.dataset.id).catch(error => toast(error.message));
 });
 window.ternest.subscribe(message => {
-  if (message.event === 'navigate' && ['sync', 'hosts', 'sftp', 'forwards'].includes(message.view)) {
+  if (message.event === 'navigate' && message.view === 'about') { openAbout(message.section === 'updates').catch(error => toast(error.message)); return; }
+  if (message.event === 'navigate' && message.creation) { createFromMenu(message.view, message.creation).catch(error => toast(error.message)); return; }
+  if (message.event === 'navigate' && ['sync', 'hosts', 'sftp', 'forwards', 'vpn', 'keys', 'snippets'].includes(message.view)) {
     if (message.view === 'sync') requestedSettingsSection = Object.hasOwn(settingsSectionSelectors, message.section) ? message.section : null;
     if (message.view === 'sftp') openWorkspaceView('sftp').catch(error => toast(error.message)); else setView(message.view);
     return;
