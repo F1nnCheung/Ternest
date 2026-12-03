@@ -29,7 +29,7 @@ Screenshots come from the current application and use fictional `example.com` co
 
 ## Install and download
 
-The current stable version is **1.0.0**, the first official Ternest release.
+Current release: **v1.0.0**.
 
 | System and processor | Package name |
 | --- | --- |
@@ -117,14 +117,6 @@ Desktop checks include `test:ui`, `test:vpn`, `test:sftp`, `test:forwarding`, an
 Jump hosts, SOCKS dynamic forwarding, UDP forwarding, Mosh, serial connections, and team permissions are not implemented. SFTP has no resume, remote editing, or permission editing. Name conflicts offer Stop, Skip, confirmed replacement of regular files, or Keep both; folders and symbolic links cannot be replaced directly. Recursive transfers do not follow symlinks or preserve source permissions and timestamps.
 
 Both SFTP panes independently sort by name, modification time, type, or size in either direction, with folders first. The footer shows the item count normally, or visible and total counts when filtered. There is no pagination; up to 5,000 entries load at once.
-
-## Product website and deployment
-
-Website sources live in `website/`. Run `npm run build:site` to generate static output in `artifacts/site/`.
-
-`.github/workflows/site.yml` builds and deploys the website to GitHub Pages automatically when relevant files are pushed to **main**, with a manual trigger also available. Initially, select **GitHub Actions** under repository **Settings → Pages → Source**. The default URL is <https://f1nncheung.github.io/Ternest/>; Actions reports the actual deployment status.
-
-The home page links to the latest version. Downloads use real Release assets and include version history, with an explicit unpublished state when no public Release exists. Deploying the website does not upload local packages. See [website preview and deployment](docs/website.md).
 
 ## Contributing and license
 

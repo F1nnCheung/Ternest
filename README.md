@@ -8,7 +8,7 @@
 
 Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本机终端、文件传输、端口转发和 VPN 配置管理放在一起。连接资料保存在自己的加密保险库中，无需注册项目账号。
 
-[产品主页](https://f1nncheung.github.io/Ternest/) · [版本与下载](https://github.com/F1nnCheung/Ternest/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/F1nnCheung/Ternest/issues)
+[产品介绍网站](https://f1nncheung.github.io/Ternest/) · [版本与下载](https://github.com/F1nnCheung/Ternest/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/F1nnCheung/Ternest/issues)
 
 ![Ternest 中文主机管理界面](docs/images/hosts.png)
 
@@ -29,7 +29,7 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 
 ## 安装与下载
 
-当前正式版本为 **1.0.0**，这是 Ternest 的首个正式 Release。
+当前版本：**v1.0.0**。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
@@ -117,14 +117,6 @@ npm run dist:win -- --x64
 当前尚未实现跳板机、SOCKS 动态转发、UDP 转发、Mosh、串口或团队权限。SFTP 不支持断点续传、远程编辑和权限编辑；同名目标会提示停止、跳过、确认替换普通文件或保留副本，文件夹和符号链接不能直接替换。不递归跟随符号链接，传输不保留源权限和时间。
 
 SFTP 两侧分别支持按名称、更新时间、文件类型和大小升降序排序，文件夹优先。底部平时显示项目数，存在筛选时显示可见数和目录总数；当前没有分页，一次最多加载 5000 项。
-
-## 产品网站与自动部署
-
-网站源码位于 `website/`，构建命令为 `npm run build:site`，静态输出为 `artifacts/site/`。
-
-`.github/workflows/site.yml` 在相关文件推送到 **main** 分支时自动运行构建脚本，并通过 GitHub Actions 部署到 GitHub Pages，也保留手动触发入口。首次需在仓库 **Settings → Pages → Source** 选择 **GitHub Actions**。默认地址为 <https://f1nncheung.github.io/Ternest/>，实际部署状态以 Actions 为准。
-
-首页提供最新版本入口，下载页展示实际 Release 附件与历史版本；没有公开 Release 时明确提示未发布。网站部署不会自动上传本地安装包。详见 [网站预览与部署](docs/website.md)。
 
 ## 参与与许可
 
