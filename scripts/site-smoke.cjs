@@ -62,6 +62,11 @@ async function main() {
     await expect(page.locator('.product-view img')).toBeVisible();
     expect(await fs.readFile(path.join(output, 'assets/mark.svg'), 'utf8')).toBe(await fs.readFile(path.resolve(__dirname, '../ui/assets/logo.svg'), 'utf8'));
     expect(await page.locator('.product-view img').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+    for (const preview of await page.locator('.feature-preview img').all()) {
+      await preview.scrollIntoViewIfNeeded();
+      await expect.poll(() => preview.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+    }
+    await page.locator('.site-header').scrollIntoViewIfNeeded();
     await noOverflow(); await linksResolve();
     await page.screenshot({ path: path.join(screenshots, 'home-desktop.png'), fullPage: true, scale: 'css' });
     await viewport(390, 844); await noOverflow();

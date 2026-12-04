@@ -20,3 +20,12 @@ test('help links and images cannot escape supported destinations or execute scri
   assert.throws(() => renderMarkdown('![private](../../package.json)', 'unused'), /Unsupported help image/);
   assert.throws(() => renderMarkdown('```sh\nunclosed', 'unused'), /Unclosed help code block/);
 });
+
+test('help tool tables render as escaped accessible HTML rather than Markdown text', () => {
+  const result = renderMarkdown('| 操作 | 工具 |\n| --- | --- |\n| ZIP | `unzip` |\n| <script> | **tar** |', 'unused');
+  assert.match(result.html, /<th scope="col">操作<\/th>/);
+  assert.match(result.html, /<td><code>unzip<\/code><\/td>/);
+  assert.match(result.html, /<td>&lt;script&gt;<\/td>/);
+  assert.doesNotMatch(result.html, /<script>/);
+  assert.throws(() => renderMarkdown('| 操作 | 工具 |\n| --- | --- |\n| ZIP |', 'unused'), /column count/);
+});

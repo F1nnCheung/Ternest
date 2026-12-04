@@ -19,12 +19,12 @@ Screenshots come from the current application and use fictional `example.com` co
 | Feature | Supported functionality |
 | --- | --- |
 | SSH and local terminals | Tabbed sessions; password, private key, and SSH Agent authentication; host fingerprint verification; local terminal font and interaction settings |
-| Dual-pane SFTP | Local and remote browsing; search, hidden files, selection, drag and drop, recursive transfers, remote renaming and deletion |
+| Dual-pane SFTP | Local and remote browsing; search, hidden files, selection, drag and drop, recursive transfers, remote renaming and recursive deletion; archives and operation history |
 | Directory tracking | Terminal and SFTP follow the working directory in the same SSH session; remote Bash, Zsh, and Fish support |
 | TCP forwarding | Saved local and remote forwarding rules; listeners restricted to loopback addresses |
 | Keys and snippets | Private key import, public fingerprints, associated hosts, and editable multiline commands with confirmation before insertion |
 | VPN | Import or manually enter `.ovpn` TUN and WireGuard profiles; optional encrypted password storage; connect and disconnect |
-| Local encryption and resource backups | Encrypted vaults, scheduled backups and manual export; restore on a new computer with its own unlock password |
+| Local encryption and resource backups | Encrypted vaults, scheduled backups and manual export; restore on another computer and choose whether to enable locking |
 | Appearance and locking | Chinese and English; light, dark, and system themes; manual, system-screen, and idle locking |
 
 ## Install and download
@@ -56,6 +56,19 @@ Each backup is a separate encrypted configuration snapshot. SFTP transfers are e
 
 Backups and workspace locking are both off by default. Backup passphrase, interval, folder, status and export appear only when backups are enabled. Enabling backups creates Ternest in the system Documents folder. Selecting a folder containing `.ternest` files prompts you to restore without importing automatically. Password, recovery and idle-lock controls, the lock button and system screen-lock behavior require workspace locking. Disabling locking keeps your password and security question for reuse when re-enabled. Windows uninstall removes configuration. On macOS use the in-app uninstall cleanup; dragging the app to Trash alone leaves configuration. Independent backups are kept.
 
+## What changes in v1.0.2
+
+- SFTP gains recursive folder deletion, bounded concurrent uploads and server-side archives using existing tools only. No components are installed on your server. Windows ZIP attributes are recognized; unsafe paths, links and overwrites are rejected.
+- Upload, download, archive and delete results share the bottom activity panel. Running transfers stay visible when switching to the terminal.
+- Workspace locking and resource backups are separate and optional. Security answers only need to be nonempty. Use Forgot password below the current-password field to reset using your security question; disabling and re-enabling locking retains your settings.
+- Settings and its menu follow Appearance, Local terminal, Lock workspace, Resource backups and About Ternest.
+
+![SFTP with uploads, extraction and deletion results in the bottom activity panel](docs/images/manual/sftp.en.png)
+
+![Resource backup switch, independent passphrase, schedule and status](docs/images/manual/sync.en.png)
+
+See the [file management guide](https://f1nncheung.github.io/Ternest/help/files.html) and [backup and locking guide](https://f1nncheung.github.io/Ternest/help/backup-sync.html) for detailed steps.
+
 ## VPN support
 
 ![Ternest VPN profile management in English](docs/images/vpn.en.png)
@@ -72,11 +85,11 @@ Your provider must allow exporting compatible profiles. Ternest supplies no VPN 
 
 On macOS, an app dialog requests the local administrator password for the current authorization only. It is not saved, and this flow does not support Touch ID. Windows uses system UAC. The retained macOS system helper is disabled by default and requires signing, notarization, and hardware validation before explicit enablement; see the [helper documentation](docs/mac-vpn-helper.md).
 
-VPN passwords enter encrypted storage and sync only when Save password is selected. Unsaved passwords are cleared on locking or exit. WireGuard's “Tunnel enabled” state indicates local configuration, not a completed peer handshake. There is no kill switch. Scripts, plugins, and external credential files are not supported. Full end-to-end testing with real VPN servers, system authorization, routing, and DNS remains outstanding.
+VPN passwords enter encrypted storage and later resource backups only when Save password is selected. Unsaved passwords are cleared on locking or exit. WireGuard's “Tunnel enabled” state indicates local configuration, not a completed peer handshake. There is no kill switch. Scripts, plugins, and external credential files are not supported. Full end-to-end testing with real VPN servers, system authorization, routing, and DNS remains outstanding.
 
 ## Data and security
 
-- Vaults use **AES-256-GCM**, with independent keys derived from the two passwords using scrypt. Shared data keys are stored encrypted inside the local vault; passwords are not stored in plaintext. The project has not received an independent security audit.
+- Vaults use **AES-256-GCM**. When locking is enabled, the unlock password derives a key through scrypt; when disabled, system secure storage protects the decryption credential. The backup passphrase derives an independent key. Passwords are not stored in plaintext. The project has not received an independent security audit.
 - Locking hides the workspace, clears the vault decryption key, and prevents new input and file operations. Existing sessions, forwarding, VPN tunnels, and transfers already in progress keep running. Locking does not disconnect them.
 - Encrypted backups use the `.ternest` extension. Export a backup before upgrading; older backups can still be restored.
 - Data defaults to a `Ternest` folder in the system application data directory. Use `--data-dir` with an absolute path for another location.

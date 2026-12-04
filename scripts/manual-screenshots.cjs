@@ -5,11 +5,11 @@ const os = require('node:os');
 const { startSftpServer } = require('../test/helpers/sftp-server.cjs');
 
 async function main() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-manual-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-manual-')));
   const output = path.resolve(__dirname, '../docs/images/manual');
   const local = path.join(root, '演示文件');
   await fs.mkdir(local); await fs.mkdir(output, { recursive: true });
-  const server = await startSftpServer();
+  const server = await startSftpServer({ execCommands: true });
   let app;
   try {
     for (const folder of [local, server.home]) {
@@ -28,7 +28,7 @@ async function main() {
       return result.data;
     }
     async function capture(name, region) {
-      await page.evaluate(() => { document.activeElement.blur(); document.querySelector('#toast').classList.remove('show'); });
+      await page.evaluate(() => { document.activeElement.blur(); const toast = document.querySelector('#toast'); toast.classList.remove('show'); toast.style.opacity = '0'; });
       await page.mouse.move(0, 0);
       if (region) await page.locator(region).screenshot({ path: path.join(output, `${name}.png`), scale: 'css' });
       else await page.screenshot({ path: path.join(output, `${name}.png`), scale: 'css' });
@@ -64,6 +64,18 @@ async function main() {
     await page.locator('[data-view=sync]').click();
     await page.locator('.sync-panel').scrollIntoViewIfNeeded();
     await capture('sync', '.sync-panel');
+    await page.evaluate(() => window.ternestI18n.set('en'));
+    await capture('sync.en', '.sync-panel');
+    await page.evaluate(() => window.ternestI18n.set('zh-CN'));
+    await page.locator('[data-vault-security=change]').click();
+    await expect(page.locator('.vault-security-forgot')).toBeVisible();
+    await capture('change-password', '.vault-security-dialog');
+    await page.locator('.vault-security-forgot').click();
+    await expect(page.locator('.vault-security-question')).toBeVisible();
+    await capture('recovery', '.vault-security-dialog');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.locator('.security-panel').scrollIntoViewIfNeeded();
+    await capture('lock-settings', '.security-panel');
     await page.locator('[data-view=hosts]').click();
     await page.locator(`.host-row[data-host="${host.id}"] [data-action=connect]`).click();
     await page.getByRole('button', { name: '信任并连接', exact: true }).click();
@@ -73,7 +85,22 @@ async function main() {
     await page.getByRole('button', { name: '前往本机目录', exact: true }).click();
     await expect(page.locator('[data-pane=local] .file-name')).toHaveCount(3);
     await expect(page.locator('[data-pane=remote] .file-name')).toHaveCount(3);
+    const id = await page.evaluate(() => state.activeSession);
+    const upload = path.join(local, '部署清单.txt'); await fs.writeFile(upload, 'Fictional release checklist\n');
+    await call('sftpUploadPath', { id, path: server.home, localPath: upload });
+    await expect.poll(() => page.evaluate(() => [...fileTransfers.values()].some(item => item.state === 'completed'))).toBe(true);
+    await call('sftpArchive', { id, operation: 'compress', directory: server.home, names: ['项目资料', '使用说明.txt'], format: 'zip', name: '项目资料.zip' });
+    await expect(page.locator('[data-operation=compress]')).toContainText('已完成');
+    await call('sftpArchive', { id, operation: 'extract', directory: server.home, source: '项目资料.zip', destination: 'folder', name: '解压结果' });
+    await expect(page.locator('[data-operation=extract]')).toContainText('已完成');
+    await fs.mkdir(path.join(server.home, '待清理目录')); await fs.writeFile(path.join(server.home, '待清理目录', 'demo.txt'), 'demo');
+    await call('sftpRemove', { id, paths: [path.join(server.home, '待清理目录')] });
+    await expect(page.locator('[data-operation=remove]')).toContainText('删除成功');
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: '解压结果' })).toBeVisible();
     await capture('sftp');
+    await page.evaluate(() => window.ternestI18n.set('en'));
+    await capture('sftp.en');
     expect(errors).toEqual([]);
     console.log(JSON.stringify({ result: 'passed', output, note: 'Isolated fixture vault, fictional host form, loopback-only SSH/SFTP demo. No real host, VPN, forwarding listener or user files used.' }, null, 2));
   } finally {

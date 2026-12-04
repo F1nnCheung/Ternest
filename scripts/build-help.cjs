@@ -5,14 +5,14 @@ const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'docs/help');
 const pages = [
   { slug: 'index', title: '帮助中心', group: '开始使用', description: '按任务查找图文操作步骤' },
-  { slug: 'getting-started', title: '安装与首次使用', group: '开始使用', description: '选择安装包，创建或恢复保险库' },
+  { slug: 'getting-started', title: '安装与首次使用', group: '开始使用', description: '选择安装包，按需开启备份和锁定' },
   { slug: 'hosts', title: '主机连接与收藏', group: '连接与文件', description: '认证方式、服务器指纹、分组与收藏' },
-  { slug: 'files', title: '终端与文件传输', group: '连接与文件', description: '会话、双栏 SFTP、上传下载与目录联动' },
+  { slug: 'files', title: '终端与文件传输', group: '连接与文件', description: '传输、递归删除、压缩解压与操作记录' },
   { slug: 'forwarding', title: '端口转发', group: '网络与配置', description: '本地和远程 TCP 规则的配置与管理' },
   { slug: 'keys-snippets', title: '密钥与命令片段', group: '网络与配置', description: '导入 SSH 私钥，插入常用命令' },
   { slug: 'vpn', title: 'VPN 配置与连接', group: '网络与配置', description: '导入、手动录入、授权与连接排查' },
-  { slug: 'backup-sync', title: '备份、同步与锁定', group: '资料与设置', description: '新设备恢复、文件夹同步与本机偏好' },
-  { slug: 'troubleshooting', title: '常见问题', group: '资料与设置', description: '安装、认证、字体、引擎与主口令问题' }
+  { slug: 'backup-sync', title: '资源备份与工作台锁定', group: '资料与设置', description: '加密快照、备份恢复、解锁口令与密保' },
+  { slug: 'troubleshooting', title: '常见问题', group: '资料与设置', description: '安装、认证、解压、钥匙串与口令问题' }
 ];
 const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[character]));
 
@@ -67,6 +67,16 @@ function renderMarkdown(markdown, output) {
       fs.mkdirSync(path.dirname(destination), {recursive:true}); fs.copyFileSync(filename, destination);
       const url = `../assets/help/${relative.split(path.sep).join('/')}`;
       html.push(`<figure class="help-figure"><a href="${escapeHTML(url)}" aria-label="${escapeHTML(image[1])}，查看原图"><img src="${escapeHTML(url)}" alt="${escapeHTML(image[1])}" loading="lazy" decoding="async"></a><figcaption>${escapeHTML(image[1])}<span>点击图片查看原图</span></figcaption></figure>`); index++; continue;
+    }
+    if (line.startsWith('|') && /^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|\s*$/.test(lines[index + 1] || '')) {
+      const cells = row => row.trim().slice(1, -1).split('|').map(cell => inline(cell.trim()));
+      const header = cells(line); const rows = []; index += 2;
+      while (index < lines.length && /^\|.*\|\s*$/.test(lines[index])) {
+        const values = cells(lines[index++]);
+        if (values.length !== header.length) throw new Error('Invalid help table column count');
+        rows.push(`<tr>${values.map(value => `<td>${value}</td>`).join('')}</tr>`);
+      }
+      html.push(`<div class="help-table-wrap"><table><thead><tr>${header.map(value => `<th scope="col">${value}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`); continue;
     }
     if (/^(?:- |\d+\. )/.test(line)) {
       const ordered = /^\d+\. /.test(line); const list = [];

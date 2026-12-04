@@ -1,5 +1,22 @@
 # 验证说明
 
+## v1.0.2 正式安装包与文档更新
+
+正式安装包对应标签 `v1.0.2` 的合并提交 `e171abf04045f65a180f9c1ad0c7abf8eb4b40de`，包含 macOS Intel、Apple Silicon 及 Windows x64 安装版、免安装版。后续主分支更新 README、帮助手册、网站和演示图，不改变包内应用源码。以下较早的同名安装包校验值和“尚未打包”说明为历史记录，当前文件以 Release 附件 `SHA256SUMS.txt` 为准。
+
+| 安装包 | SHA-256 |
+| --- | --- |
+| `Ternest-1.0.2-macOS-x64.dmg` | `83538acf01464f5ee41deee83d1e61e1e8374c2a5f5464e4bfe5de6796cb1987` |
+| `Ternest-1.0.2-macOS-arm64.dmg` | `e64b28de3dbb5c7194c2caf1df1898e688787522a6552f43bebc508f7230c8b8` |
+| `Ternest-1.0.2-Windows-x64-Setup.exe` | `8b60af13296d04837bcf25c7c9543e8f57414a63f368abf8133f960c556efc38` |
+| `Ternest-1.0.2-Windows-x64-Portable.exe` | `f5831bbe4df9037aaad956adcb50dbfd232d89df252df1a420b8040bdd596e08` |
+
+两份 DMG 的完整性、深度严格签名及架构通过；Windows 安装包解包完整性和 x64 可执行文件架构通过。四包应用 ASAR 内容一致，与标签的 53 项应用源码及资源逐项一致；不包含网站、手册、测试、README、构建脚本或已移除的验证器依赖。直接从最终 Intel 映像启动的归档及可选备份/锁定桌面专项通过。以上不替代 Apple Silicon 或 Windows 实机安装、Windows 卸载及真实 VPN 验证；macOS 仍为 ad-hoc 签名，无公证，Windows 未签名。
+
+[源码检查](https://github.com/F1nnCheung/Ternest/actions/runs/47309534612)三平台通过；[桌面构建检查](https://github.com/F1nnCheung/Ternest/actions/runs/47309540456)未全部通过：Intel 的 VPN 按钮计数预期 1、实际 2；Apple Silicon 目录布局预期 24、实际 20；Windows 的 SFTP 工作台布局误差预期不超过 1、实际 44。附件独立构建并验证，不能宣称上述工作流或三平台桌面检查全部通过。
+
+文档实图从隔离的当前应用生成，包括 SFTP 上传、压缩、解压及删除记录，资源备份、首次锁定设置、修改口令和密保恢复；SFTP 与备份另有英文截图。SFTP 使用临时本机服务和文件，不操作真实服务器。帮助中心继续由 Markdown 生成网页，服务器工具清单渲染为带列标题的 HTML 表格并保留转义校验；桌面与手机布局、章节链接和图片加载通过网站专项检查。
+
 ## v1.0.2 正式发布准备与页面复查
 
 本轮合并 1.0.2 分支累计改动：SFTP 后台递归删除、有限并发上传、服务器已有工具归档、统一操作记录、资源备份、可选工作台锁定、密保恢复与设置模块顺序。发布说明和中英文 README 更新为 v1.0.2。页面复查保留原 Logo、蓝色和布局，修复英文侧栏状态的宽度约束，归档结果改为分行显示路径及失败原因，统一弹窗字段末尾间距；官网收紧首屏占位、替换最新虚构主机演示截图并纠正备份口令说明。
