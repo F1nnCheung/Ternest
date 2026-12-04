@@ -14,13 +14,13 @@ async function main() {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     }
-    await call('create', { password: 'readme screenshot fixture password' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'readme screenshot fixture password' });
     const fixtures = [
       ['Production API', 'api-01.example.com', 'deploy', 'Production', true],
       ['Read-only database', 'db-01.example.com', 'analyst', 'Production', true],

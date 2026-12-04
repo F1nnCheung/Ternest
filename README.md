@@ -24,19 +24,19 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 | TCP 端口转发 | 本地及远程转发；规则保存与管理；监听地址限制在回环地址 |
 | 密钥与命令片段 | 私钥导入、公钥指纹、关联主机；保存及编辑多行命令，插入终端前确认 |
 | VPN | 导入或手动录入 `.ovpn`（TUN）与 WireGuard 配置；可选加密保存账号密码；连接及断开 |
-| 本地加密与同步 | 加密保险库、加密备份；通过自主管理的文件夹在设备之间同步配置 |
+| 本地加密与资源备份 | 加密保险库、按频率自动备份及手动导出，在新电脑独立设置口令后恢复 |
 | 外观与锁定 | 中文/英文、浅色/深色/跟随系统；手动锁定、系统锁屏与空闲自动锁定 |
 
 ## 安装与下载
 
-当前版本：**v1.0.1**。
+当前版本：**v1.0.2**。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
-| macOS Intel（x64） | [Ternest-1.0.1-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-x64.dmg) |
-| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.1-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-arm64.dmg) |
-| Windows x64 安装版 | [Ternest-1.0.1-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Setup.exe) |
-| Windows x64 免安装版 | [Ternest-1.0.1-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Portable.exe) |
+| macOS Intel（x64） | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
+| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
+| Windows x64 安装版 | [Ternest-1.0.2-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Setup.exe) |
+| Windows x64 免安装版 | [Ternest-1.0.2-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Portable.exe) |
 
 从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包，Linux 暂未提供安装包。
 
@@ -46,15 +46,15 @@ Windows：`Setup.exe` 提供安装向导，`Portable.exe` 可直接运行；当�
 
 ## 开始使用
 
-1. 首次启动设置至少 **6 个字符**的主口令；无法找回，请妥善保管。
+1. 首次启动直接进入主机列表。工作台锁定默认关闭；需要时在设置开启，并设置至少 **6 个字符**的本机口令及密保。
 2. 新建主机，填写地址、端口、用户名及认证方式。主机密码可不保存，在连接时输入。
 3. 连接前与服务器管理员核对 SHA-256 指纹；已保存指纹变化时，应用阻止连接。
 4. 在同一会话内切换终端与 SFTP。终端忙碌或有未提交输入时，目录联动等待命令提示符恢复。
-5. 需要多设备同步时，先在已有设备导出加密备份，在另一设备用相同主口令恢复，再选择同一同步文件夹。
+5. 需要备份时开启自动备份并设置独立的备份加密口令；换电脑时先选择 `.ternest` 备份文件再输入口令，在空保险库中恢复，不继承原电脑的锁定和密保。
 
-同步文件夹可由 Syncthing、网盘或网络文件系统管理。同步的是加密配置，SFTP 传输文件不会进入保险库；删除也会同步，应另外保留备份。独立创建的两个保险库不会自动合并。
+资源备份只保存加密配置，SFTP 传输文件不会进入备份。每次生成独立快照，保留此前备份，不读取或合并目录中的文件。请定期另存到其他设备。
 
-设置菜单可直接跳转外观、加密文件同步、锁定工作台和本机终端。同步间隔可选 1、5、10、15、30、60 分钟；空闲自动锁定可选 1–30 分钟或“从不”。设置与说明按当前 macOS/Windows 平台显示。
+备份和锁定开关默认均关闭。开启备份后才显示加密口令、频率、目录、状态和导出；默认在系统文档目录自动创建 `Ternest`。选择含 `.ternest` 文件的备份目录时会询问是否恢复，不会自动导入。开启锁定后才显示口令、密保、自动锁定时间和右上角锁定按钮，系统锁屏才锁定；关闭后保留原口令和密保，再次开启直接沿用。Windows 卸载清理配置；macOS 请使用应用内“卸载并清除本机资料”，单纯拖进废纸篓不清理配置。独立备份文件保留。
 
 ## VPN 支持
 
@@ -76,11 +76,11 @@ VPN 密码仅在勾选“保存密码”时加密存入保险库并参与同步�
 
 ## 数据与安全
 
-- 保险库使用 **AES-256-GCM**，主口令通过 scrypt 派生密钥；项目尚未经过独立安全审计。
+- 保险库使用 **AES-256-GCM**，两种密码分别通过 scrypt 派生独立密钥；共享数据密钥加密保存在本地保险库中，不明文保存密码。项目尚未经过独立安全审计。
 - 锁定隐藏界面、清除保险库解密密钥并禁止新输入和文件操作，已有会话、转发、VPN 和已开始的传输继续运行。锁定不等于断开连接。
-- 加密备份和同步文件使用 `.ternest` 扩展名；升级前导出备份，并统一升级参与同步的设备。
+- 加密备份使用 `.ternest` 扩展名；升级前导出备份，旧备份仍可用于恢复资料。
 - 默认数据位于系统应用数据目录下的 `Ternest` 文件夹。可用 `--data-dir` 指定其他绝对路径。
-- 本机操作使用当前系统用户权限；不能防护已被控制的操作系统或解锁中的进程。当前没有主口令更改、设备撤销或远程擦除界面。
+- 本机操作使用当前系统用户权限；不能防护已被控制的操作系统或解锁中的进程。修改或恢复本机口令不影响其他设备及已有备份，密保不进入备份。修改数据加密密码后，新备份使用新密码，旧备份仍需旧密码，不会被自动撤销。没有远程擦除功能。
 
 详见 [安全说明](SECURITY.md)、[数据与隐私](PRIVACY.md) 和 [验证记录](docs/verification.md)。
 

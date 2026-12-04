@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell, clipboard, nativeTheme, Menu, session: electronSession } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell, clipboard, nativeTheme, Menu, safeStorage, session: electronSession } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
@@ -8,10 +8,14 @@ const fsSync = require('node:fs');
 const { Vault } = require('../lib/vault.cjs');
 const validation = require('../lib/validation.cjs');
 const { SftpFiles, filename } = require('../lib/sftp.cjs');
+const { RemoteArchives } = require('../lib/remote-archives.cjs');
 const { localPath, listLocal } = require('../lib/local-files.cjs');
 const { spawnLocalTerminal } = require('../lib/local-terminal.cjs');
 const { PortForwarder } = require('../lib/forwarding.cjs');
 const { Preferences, WorkspacePolicy } = require('../lib/preferences.cjs');
+const { Backups, defaultBackupDirectory, isInsideDirectory } = require('../lib/backups.cjs');
+const { WorkspaceAccess } = require('../lib/workspace-access.cjs');
+const { questions: recoveryQuestions, answerText } = require('../lib/vault-recovery.cjs');
 const { ShellWorkspace, detectShell } = require('../lib/shell-workspace.cjs');
 const { configurationDirectory } = require('../lib/config-directory.cjs');
 const { vpnProfile, vpnCredentials, vpnRuntimes, VpnConnection } = require('../lib/vpn.cjs');
@@ -25,6 +29,9 @@ let vault;
 let queue = Promise.resolve();
 let preferences;
 let workspacePolicy;
+let backups;
+let workspaceAccess;
+let startupError = '';
 let vpn;
 let vpnImportDraft;
 const vpnSessionCredentials = new Map();
@@ -50,9 +57,9 @@ function installApplicationMenu() {
   const updates = { id:'check-updates', label:english ? 'Check for updates' : '检查更新', click:() => navigateFromMenu('about', 'updates') };
   if (process.platform === 'darwin') template.push({ label: 'Ternest', submenu: [about, updates, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] });
   const creationItems = [['host','hosts','新建主机','New host'], ['forward','forwards','新建转发规则','New forwarding rule'], ['vpn-import','vpn','导入 VPN','Import VPN'], ['vpn-manual','vpn','新建 VPN','New VPN'], ['key','keys','导入密钥','Import key'], ['snippet','snippets','新建命令片段','New snippet']];
-  template.push({ label: english ? 'File' : '文件', submenu: [...creationItems.map(([creation, view, chinese, translated]) => ({ id:`new-${creation}`, label:english ? translated : chinese, click:() => navigateFromMenu(view, undefined, creation) })), { type:'separator' }, { label: english ? 'All hosts' : '全部主机', click: () => navigateFromMenu('hosts') }, { id: 'open-sftp-menu', label: english ? 'SFTP Files' : 'SFTP 文件', click: () => navigateFromMenu('sftp') }, { type: 'separator' }, { role: 'close' }] });
+  template.push({ label: english ? 'File' : '文件', submenu: [...creationItems.map(([creation, view, chinese, translated]) => ({ id:`new-${creation}`, label:english ? translated : chinese, click:() => navigateFromMenu(view, undefined, creation) })), { type: 'separator' }, { role: 'close' }] });
   template.push({ role: 'editMenu' });
-  const settingsSections = [['appearance', '外观', 'Appearance'], ['sync', '加密文件同步', 'Encrypted folder sync'], ['security', '锁定工作台', 'Lock workspace'], ['local-terminal', '本机终端', 'Local terminal']];
+  const settingsSections = [['appearance', '外观', 'Appearance'], ['local-terminal', '本机终端', 'Local terminal'], ['security', '锁定工作台', 'Lock workspace'], ['sync', '资源备份', 'Resource backups'], ['about', '关于 Ternest', 'About Ternest']];
   template.push({ id: 'settings-menu', label: english ? 'Settings' : '设置', submenu: settingsSections.map(([section, chinese, translated]) => ({ id: process.platform !== 'darwin' && section === 'appearance' ? 'open-settings' : `settings-${section}`, label: english ? translated : chinese, accelerator: process.platform !== 'darwin' && section === 'appearance' ? settings.accelerator : undefined, click: () => navigateFromMenu('sync', section) })) });
   template.push({ role: 'viewMenu' }, { role: 'windowMenu' });
   template.push({ id:'help-menu', label:english ? 'Help' : '帮助', submenu:[{ id:'open-documentation', label:english ? 'Documentation' : '文档', click:() => shell.openExternal(productLinks.documentation).catch(() => {}) }, { id:'report-issue', label:english ? 'Report an issue' : '问题反馈', click:() => shell.openExternal(productLinks.issues).catch(() => {}) }, ...(process.platform === 'darwin' ? [] : [{type:'separator'}, about, updates])] });
@@ -73,6 +80,7 @@ function updateWindowAppearance(dark = nativeTheme.shouldUseDarkColors) {
 }
 const sessions = new Map();
 const trusts = new Map();
+const backupSelections = new Map();
 const entry = path.join(__dirname, '../ui/index.html');
 const dataArgument = process.argv.find(argument => argument.startsWith('--data-dir='));
 if (dataArgument) {
@@ -87,17 +95,21 @@ app.setName('Ternest');
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
 app.on('second-instance', () => { if (windowRef) { if (windowRef.isMinimized()) windowRef.restore(); windowRef.focus(); } });
-const publicView = () => ({ preferences: preferences.value, ...(vault.key ? { exists: true, unlocked: true, ...vault.view() } : { exists: false, unlocked: false }) });
+const publicView = () => ({ preferences: preferences.value, workspaceLockEnabled: workspaceAccess?.enabled ?? true, startupError, ...(vault.key ? { exists: true, unlocked: true, ...vault.view(), ...backups.snapshot() } : { exists: false, unlocked: false }) });
 function send(message) { if (windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('ternest:event', message); }
 function enqueue(operation) { const promise = queue.then(operation); queue = promise.catch(() => {}); return promise; }
 function authorized(event) { return windowRef && event.sender === windowRef.webContents && event.senderFrame === windowRef.webContents.mainFrame; }
-async function synchronize() { if (vault.key && preferences.value.syncEnabled) await vault.sync(); }
-async function mutation(operation) { await operation(); await synchronize(); send({ event: 'changed' }); return publicView(); }
+async function mutation(operation) { await operation(); send({ event: 'changed' }); return publicView(); }
+function requiredRecovery(payload) {
+  if (!recoveryQuestions.includes(payload.question)) throw new Error('请从预设列表中选择密保问题');
+  return { question: payload.question, answer: answerText(payload.answer) };
+}
 function closeSession(id) {
   const session = sessions.get(id);
   if (session) {
     sessions.delete(id);
     session.files?.close();
+    session.archives?.close();
     session.forwards?.close();
     session.client?.destroy();
     if (session.local && !session.exited) { try { session.local.kill(); } catch {} }
@@ -106,7 +118,8 @@ function closeSession(id) {
   for (const [token, pending] of trusts) if (pending.sessionId === id) { clearTimeout(pending.timer); trusts.delete(token); pending.verify(false); }
 }
 function lock(disconnect = false) {
-  vpnImportDraft = null; vpnSessionCredentials.clear(); vpn?.clearCredentials();
+  if (!disconnect && !workspaceAccess?.enabled) return publicView();
+  backupSelections.clear(); vpnImportDraft = null; vpnSessionCredentials.clear(); vpn?.clearCredentials();
   for (const [id, session] of sessions) if (disconnect || !session.stream) closeSession(id);
   vault.lock(); send({ event: 'locked' }); return { unlocked: false };
 }
@@ -139,22 +152,79 @@ async function action(name, payload = {}) {
     return {};
   }
   if (name === 'status') return { ...publicView(), exists: await vault.exists() };
-  if (name === 'create') {
-    if (typeof payload.password !== 'string') throw new Error('请输入主口令');
-    await vault.initialize(payload.password);
+  if (name === 'enableWorkspaceLock') {
+    if (!vault.view().workspaceLockConfigured) requiredRecovery(payload);
+    await workspaceAccess.enable(payload); workspacePolicy.activity();
     return publicView();
+  }
+  if (name === 'disableWorkspaceLock') {
+    await workspaceAccess.disable();
+    return publicView();
+  }
+  if (name === 'create') {
+    requiredRecovery(payload);
+    await workspaceAccess.enable({ ...payload, confirmation: payload.confirmation ?? payload.password });
+    return publicView();
+  }
+  if (name === 'chooseRestoreBackup') {
+    vault.requireUnlocked();
+    const result = await openDialog({ title: interfaceLanguage === 'en' ? 'Choose a .ternest backup file' : '选择 .ternest 备份文件', defaultPath: backups.snapshot().backupDirectory, properties: ['openFile'], filters: [{ name: 'Ternest', extensions: ['ternest'] }] });
+    if (result.canceled) return { canceled: true };
+    const filename = result.filePaths[0];
+    if (!/\.ternest$/i.test(filename) || !(await fs.lstat(filename)).isFile()) throw new Error('请选择 .ternest 备份文件');
+    const token = crypto.randomUUID(); backupSelections.clear(); backupSelections.set(token, filename);
+    return { token, name: path.basename(filename) };
   }
   if (name === 'restore') {
-    if (await vault.exists()) throw new Error('已有本地保险库，请先解锁');
-    const result = await openDialog({ title: '从另一台设备恢复加密保险库', properties: ['openFile'], filters: [{ name: 'Ternest vault', extensions: ['ternest', 'vault'] }, { name: 'All files', extensions: ['*'] }] });
-    if (result.canceled) return { exists: false, unlocked: false };
-    if (typeof payload.password !== 'string') throw new Error('请输入该保险库的主口令');
-    await vault.initialize(payload.password, result.filePaths[0]);
+    vault.requireUnlocked();
+    if (vault.payload.records.some(record => !record.deleted)) throw new Error('请先导出当前资料，不能直接覆盖已有资源');
+    let filename;
+    if (payload.token) { filename = backupSelections.get(payload.token); if (!filename) throw new Error('备份文件选择已失效，请重新选择'); }
+    else {
+      const result = await openDialog({ title: '选择 .ternest 备份文件', properties: ['openFile'], filters: [{ name: 'Ternest', extensions: ['ternest'] }] });
+      if (result.canceled) return { canceled: true };
+      filename = result.filePaths[0];
+    }
+    if (!/\.ternest$/i.test(filename) || !(await fs.lstat(filename)).isFile()) throw new Error('请选择 .ternest 备份文件');
+    await vault.importBackup(filename, payload.dataPassword);
+    backupSelections.clear();
     return publicView();
   }
-  if (name === 'unlock') { await vault.unlock(payload.password); await synchronize(); for (const session of sessions.values()) session.workspace?.resume(); return publicView(); }
+  if (name === 'retryDeviceAccess') { await workspaceAccess.open(); startupError = ''; return publicView(); }
+  if (name === 'unlock') { await vault.unlock(payload.password); workspacePolicy.update(); for (const session of sessions.values()) session.workspace?.resume(); return publicView(); }
+  if (name === 'recoveryInfo') return vault.recoveryInfo();
+  if (name === 'verifyRecovery') return vault.verifyRecovery(payload);
+  if (name === 'cancelRecovery') {
+    if (vault.recoverySession?.token === payload.token) vault.clearRecoverySession();
+    return {};
+  }
+  if (name === 'completeRecovery') {
+    if (payload.newPassword !== payload.confirmation) throw new Error('两次输入的口令不一致');
+    await vault.completeRecovery(payload.token, payload.newPassword);
+    for (const session of sessions.values()) session.workspace?.resume();
+    return publicView();
+  }
+  if (name === 'recoverPassword') {
+    if (payload.newPassword !== payload.confirmation) throw new Error('两次输入的口令不一致');
+    await vault.recoverPassword(payload.answer, payload.newPassword);
+    for (const session of sessions.values()) session.workspace?.resume();
+    return publicView();
+  }
   if (name === 'lock') return lock();
   vault.requireUnlocked();
+  if (name === 'changePassword') {
+    if (!workspaceAccess.enabled) throw new Error('请先开启工作台锁定');
+    if (payload.newPassword !== payload.confirmation) throw new Error('两次输入的口令不一致');
+    await vault.changePassword(payload.currentPassword, payload.newPassword); return publicView();
+  }
+  if (name === 'changeDataPassword' || name === 'enableBackups') {
+    if (name === 'changeDataPassword' && !preferences.value.backupEnabled) throw new Error('请先启用自动备份');
+    if (payload.newPassword !== payload.confirmation) throw new Error('两次输入的数据加密密码不一致');
+    await vault.changeDataPassword(payload.currentPassword, payload.newPassword);
+    if (name === 'enableBackups') { await preferences.save({ backupEnabled: true }); workspacePolicy.update(); try { await backups.directory(); } catch (error) { backups.error = error.message; } }
+    return publicView();
+  }
+  if (name === 'setRecovery') { if (!workspaceAccess.enabled) throw new Error('请先开启工作台锁定'); await vault.setRecovery(payload.currentPassword, payload.question, payload.answer); return publicView(); }
   if (['localClipboardRead', 'localClipboardWrite', 'localTerminalBell'].includes(name)) {
     const session = sessions.get(payload.id);
     if (!session || session.kind !== 'local' || session.exited) throw new Error('请先打开本机终端');
@@ -236,7 +306,14 @@ async function action(name, payload = {}) {
     return name === 'shellDirectory' ? session.workspace.snapshot() : session.workspace.changeDirectory(payload.path);
   }
   if (name === 'preferences') {
+    if (!payload || Object.keys(payload).some(key => ['backupDirectory', 'lastBackupAt'].includes(key))) throw new Error('设置无效');
+    if (payload.backupEnabled === true && !vault.view().dataPasswordSet) throw new Error('请先设置备份加密口令');
+    if (!workspaceAccess.enabled && ['autoLockEnabled', 'autoLockMinutes'].some(key => Object.hasOwn(payload, key))) throw new Error('请先开启工作台锁定');
     await preferences.save(payload);
+    if (payload.backupEnabled === true) {
+      try { await backups.directory(); backups.error = ''; }
+      catch (error) { backups.error = error.message; }
+    }
     workspacePolicy.update();
     return publicView();
   }
@@ -322,16 +399,43 @@ async function action(name, payload = {}) {
     const fingerprint = publicKey instanceof Error ? '' : `SHA256:${crypto.createHash('sha256').update(publicKey.getPublicSSH()).digest('base64').replace(/=+$/, '')}`;
     return mutation(() => vault.put('key', { name, privateKey, fingerprint }));
   }
-  if (name === 'chooseSync') {
-    const result = await openDialog({ title: '选择已由网盘或 Syncthing 同步的文件夹', properties: ['openDirectory', 'createDirectory'] });
-    if (!result.canceled) await vault.setSyncDirectory(result.filePaths[0], preferences.value.syncEnabled);
-    return publicView();
+  if (name === 'chooseBackupDirectory') {
+    if (!preferences.value.backupEnabled) throw new Error('请先启用自动备份');
+    const result = await openDialog({ title: interfaceLanguage === 'en' ? 'Choose backup folder' : '选择备份目录', defaultPath: backups.snapshot().backupDirectory, properties: ['openDirectory', 'createDirectory'] });
+    if (!result.canceled) {
+      if (isInsideDirectory(app.getPath('userData'), result.filePaths[0])) throw new Error('备份目录不能位于应用配置目录内');
+      await preferences.save({ backupDirectory: result.filePaths[0] }); backups.error = '';
+    }
+    return { ...publicView(), detectedBackupFiles: result.canceled ? 0 : (await backups.existingFiles()).length };
   }
-  if (name === 'sync') { await synchronize(); return publicView(); }
+  if (name === 'backupNow') { if (!preferences.value.backupEnabled) throw new Error('请先启用自动备份'); await backups.run(); return publicView(); }
   if (name === 'export') {
-    const result = await saveDialog({ title: '导出加密保险库', defaultPath: 'ternest-backup.ternest', filters: [{ name: 'Ternest vault', extensions: ['ternest'] }] });
+    if (!preferences.value.backupEnabled) throw new Error('请先启用自动备份');
+    const result = await saveDialog({ title: interfaceLanguage === 'en' ? 'Export backup file' : '导出备份文件', defaultPath: 'ternest-backup.ternest', filters: [{ name: 'Ternest vault', extensions: ['ternest'] }] });
     if (result.canceled) return { canceled: true };
-    await vault.export(result.filePath); return { exported: true };
+    await backups.exportFile(result.filePath); return { exported: true };
+  }
+  if (name === 'uninstallApplication') {
+    if (vpn.snapshot().active) throw new Error('请先断开当前 VPN');
+    const english = interfaceLanguage === 'en';
+    const result = await dialog.showMessageBox(windowRef, { type: 'warning', title: english ? 'Uninstall Ternest' : '卸载 Ternest', message: english ? 'Clear all local connection data and quit?' : '清除全部本机连接资料并退出？', detail: english ? 'This deletes the local vault and settings. Existing backups outside the app data folder are kept. On macOS the installed app is moved to Trash. This cannot be undone.' : '将删除本机保险库及设置，保留配置目录外已有的备份文件。macOS 安装的应用将移到废纸篓。资料清理无法撤销。', buttons: english ? ['Cancel', 'Uninstall and clear'] : ['取消', '卸载并清除'], defaultId: 0, cancelId: 0 });
+    if (result.response !== 1) return { canceled: true };
+    if (process.platform === 'win32' && app.isPackaged && !dataArgument && !process.env.TERNEST_TEST_PROFILE && !process.env.PORTABLE_EXECUTABLE_DIR) {
+      const uninstaller = path.join(path.dirname(app.getPath('exe')), 'Uninstall Ternest.exe');
+      await fs.access(uninstaller);
+      const error = await shell.openPath(uninstaller);
+      if (error) throw new Error(error);
+    }
+    if (process.platform === 'darwin' && app.isPackaged && !dataArgument && !process.env.TERNEST_TEST_PROFILE) {
+      const bundle = path.dirname(path.dirname(path.dirname(app.getPath('exe'))));
+      if (!bundle.endsWith('.app')) throw new Error('应用目录无效，无法卸载');
+      await shell.trashItem(bundle);
+    }
+    lock(true);
+    await electronSession.defaultSession.clearStorageData();
+    await fs.rm(vault.directory, { recursive: true, force: true });
+    await fs.rm(preferences.filename, { force: true });
+    app.quit(); return { removed: true };
   }
   if (name === 'connect') return connect(payload);
   if (name === 'connectLocal') return connectLocal();
@@ -397,7 +501,11 @@ function connect(payload) {
     client.shell({ term: 'xterm-256color', cols: 100, rows: 30 }, (error, stream) => {
       if (error) { send({ event: 'error', id, message: error.message }); return end(); }
       session.stream = stream;
-      session.files = new SftpFiles(client, message => send({ event: 'transfer', id, ...message }));
+      session.files = new SftpFiles(client, message => {
+        const { done, ...data } = message;
+        send({ event: message.operation === 'remove' ? 'file-removal' : 'transfer', id, ...data });
+      });
+      session.archives = new RemoteArchives(client, message => send({ event: 'archive', id, ...message }), session.files);
       session.forwards = new PortForwarder(client, message => send({ event: 'forward', sessionId: id, ...message }));
       session.workspace = new ShellWorkspace({ shell, write: data => stream.write(data), notify: directory => send({ event: 'shell-directory', id, ...directory }), canWrite: () => Boolean(vault.key && sessions.has(id)) });
       const decoder = new StringDecoder('utf8');
@@ -456,7 +564,6 @@ async function trust(payload) {
   try {
     await vault.put('knownHost', { host: pending.knownAddress, fingerprint: pending.fingerprint });
     pending.verify(true);
-    await synchronize();
   } catch (error) { pending.verify(false); throw error; }
   return {};
 }
@@ -465,10 +572,12 @@ async function sftpAction(name, payload) {
   const session = sessions.get(payload.id);
   if (!session?.files) throw new Error('请先连接 SSH 会话');
   const files = session.files;
+  if (name === 'sftpArchive') return session.archives.start(payload);
+  if (name === 'sftpArchiveTools') return session.archives.detect();
   if (name === 'sftpList') return files.list(payload.path || '.');
   if (name === 'sftpMkdir') return files.mkdir(payload.path, payload.name);
   if (name === 'sftpRename') return files.rename(payload.path, payload.name);
-  if (name === 'sftpRemove') return files.remove(payload.path);
+  if (name === 'sftpRemove') return files.startRemove(payload.paths || [payload.path]);
   if (name === 'sftpCancel') return files.cancel(payload.transferId);
   if (name === 'sftpUploadPath') return files.upload(localPath(payload.localPath), payload.path, { collision: payload.collision, conflictToken: payload.conflictToken });
   if (name === 'sftpDownloadTo') return files.downloadTo(payload.path, localPath(payload.localPath), { collision: payload.collision, conflictToken: payload.conflictToken });
@@ -498,7 +607,7 @@ function createWindow() {
     event.preventDefault();
     vpn.disconnect().then(() => windowRef?.close()).catch(error => dialog.showErrorBox('VPN', error.message));
   });
-  windowRef.on('closed', () => { lock(true); windowRef = null; });
+  windowRef.on('closed', () => { if (workspaceAccess?.enabled) lock(true); windowRef = null; });
 }
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
@@ -506,11 +615,22 @@ app.whenReady().then(async () => {
   vpn = new VpnConnection({ notify: connection => send({ event: 'vpn', ...connection }) });
   preferences = new Preferences(app.getPath('userData'));
   await preferences.load();
-  workspacePolicy = new WorkspacePolicy({ preferences: () => preferences.value, unlocked: () => Boolean(vault.key), hasSyncDirectory: () => Boolean(vault.syncDirectory), synchronize: async () => { await synchronize(); send({ event: 'changed' }); }, lock });
+  workspaceAccess = new WorkspaceAccess(vault, safeStorage);
+  try { await workspaceAccess.open(); } catch (error) { startupError = error.message; }
+  backups = new Backups({ vault, preferences, defaultDirectory: defaultBackupDirectory({ documents: app.getPath('documents'), userData: app.getPath('userData'), packaged: app.isPackaged, isolated: Boolean(dataArgument || process.env.TERNEST_TEST_PROFILE) }), fallbackDirectory: path.join(app.getPath('documents'), 'Ternest') });
+  const legacyBackupDirectory = path.join(process.platform === 'darwin' ? path.resolve(path.dirname(app.getPath('exe')), '../../..') : path.dirname(app.getPath('exe')), 'Ternest Backups');
+  if (preferences.value.backupDirectory && (isInsideDirectory(app.getPath('userData'), preferences.value.backupDirectory) || path.resolve(preferences.value.backupDirectory) === legacyBackupDirectory) && !dataArgument && !process.env.TERNEST_TEST_PROFILE) {
+    const previousDirectory = preferences.value.backupDirectory;
+    try {
+      await backups.migrateDirectory(previousDirectory);
+    } catch (error) { backups.error = `旧备份迁移失败，请先手动另存后再卸载：${error.message}`; }
+  }
+  if (preferences.value.backupEnabled && !backups.error) { try { await backups.directory(); } catch (error) { backups.error = error.message; } }
+  workspacePolicy = new WorkspacePolicy({ preferences: () => preferences.value, unlocked: () => Boolean(vault.key), lockEnabled: () => workspaceAccess.enabled, backup: async () => { await backups.run(); send({ event: 'changed' }); }, lock });
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   ipcMain.handle('ternest:action', (event, name, payload) => {
     if (!authorized(event)) return { ok: false, error: '请求来源无效' };
-    if (name === 'checkUpdates') return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
+    if (['checkUpdates', 'sftpList', 'localList', 'sftpArchiveTools'].includes(name)) return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
     if (!['status', 'sync', 'appearance', 'localTerminalBell', 'forwardList', 'vpnStatus', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
     return enqueue(async () => { try { return { ok: true, data: await action(name, payload) }; } catch (error) { return { ok: false, error: error.message }; } });
   });
@@ -534,7 +654,7 @@ app.whenReady().then(async () => {
   });
   const timer = setInterval(() => enqueue(() => workspacePolicy.tick()).catch(error => console.warn('Workspace policy:', error.message)), 1000);
   timer.unref();
-  powerMonitor.on('lock-screen', () => enqueue(() => lock()));
+  powerMonitor.on('lock-screen', () => { if (workspaceAccess.enabled) enqueue(() => lock()); });
   createWindow();
   installApplicationMenu();
   nativeTheme.on('updated', () => updateWindowAppearance());

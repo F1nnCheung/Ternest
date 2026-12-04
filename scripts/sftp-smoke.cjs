@@ -7,7 +7,17 @@ const { startSftpServer } = require('../test/helpers/sftp-server.cjs');
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-ui-'));
-  const server = await startSftpServer({ slowReadMs: 10 });
+  let releaseRemoval;
+  let removalGate;
+  let releaseListing;
+  let listingGate;
+  let holdNextList = false;
+  const server = await startSftpServer({ slowReadMs: 10, beforeRemove: async (remote, method) => {
+    if (remote.endsWith('/documents/nested/.hidden') && removalGate) await removalGate;
+    if (remote === path.posix.join('/home', 'documents') && method === 'rmdir') holdNextList = true;
+  }, beforeList: async remote => {
+    if (holdNextList && remote === '/home') { holdNextList = false; if (listingGate) await listingGate; }
+  } });
   const bytes = crypto.randomBytes(128 * 1024 + 33);
   const localFile = path.join(root, '中文-upload.bin');
   const downloaded = path.join(root, 'renamed.bin');
@@ -21,13 +31,13 @@ async function main() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${profile}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: profile }, timeout: 60000 });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     }
-    await call('create', { password: 'correct horse battery staple' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' });
     await call('save', { type: 'host', value: { name: 'SFTP 本机验证', address: '127.0.0.1', port: server.port, username: 'tester', auth: 'password', password: 'sftp-test-password' } });
     await page.reload();
     await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -84,6 +94,45 @@ async function main() {
     await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
     await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
     await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' })).toHaveCount(0);
+    await expect(page.locator('#file-transfers [data-operation=remove]').first()).toContainText('删除成功');
+    await fs.mkdir(path.join(server.home, 'documents', 'nested', 'empty'), { recursive: true });
+    await fs.writeFile(path.join(server.home, 'documents', 'nested', '.hidden'), 'hidden');
+    await page.locator('[data-pane=remote] .file-name').filter({ hasText: 'documents' }).click();
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('dialog')).toContainText('全部内容（包括隐藏文件）');
+    await page.locator('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    expect(await fs.readFile(path.join(server.home, 'documents', 'nested', '.hidden'), 'utf8')).toBe('hidden');
+    removalGate = new Promise(resolve => { releaseRemoval = resolve; });
+    listingGate = new Promise(resolve => { releaseListing = resolve; });
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
+    await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('#file-transfers [data-operation=remove]').first()).toContainText('正在删除');
+    await expect(page.locator('#file-transfers [data-operation=remove]').first().locator('progress')).toBeVisible();
+    await expect(page.locator('.file-transfer-panel')).toHaveAttribute('open', '');
+    const status = await Promise.race([call('status'), new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Deletion blocked the global action queue')), 3000))]);
+    expect(status.unlocked).toBe(true);
+    await page.getByRole('button', { name: '上一级', exact: true }).click();
+    await expect(page.locator('#file-path')).toHaveValue('/');
+    await page.locator('#file-path').fill('/home');
+    await page.getByRole('button', { name: '前往', exact: true }).click();
+    await expect(page.locator('#file-path')).toHaveValue('/home');
+    await expect(page.locator('[data-pane=remote] .file-table-wrap')).toHaveAttribute('aria-busy', 'false');
+    await page.clock.install();
+    releaseRemoval(); removalGate = null;
+    await expect(page.locator('#file-transfers [data-operation=remove]').first()).toContainText('删除成功');
+    await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'documents' })).toHaveCount(0);
+    await expect(page.locator('#file-transfers [data-operation=remove]')).toHaveCount(2);
+    await expect(page.locator('[data-pane=remote] .file-removal-status')).toHaveCount(0);
+    await expect(page.locator('[data-pane=remote] .file-table-wrap')).toHaveAttribute('aria-busy', 'true');
+    await page.clock.fastForward(31000);
+    await expect(page.locator('.file-error')).toContainText('目录读取超时');
+    await expect(page.locator('#file-path')).toBeEnabled();
+    await page.getByRole('button', { name: '上一级', exact: true }).click();
+    await expect(page.locator('#file-path')).toHaveValue('/');
+    releaseListing(); listingGate = null;
+    await expect(page.locator('#file-path')).toHaveValue('/');
+    await page.clock.resume();
+    await expect.poll(() => fs.access(path.join(server.home, 'documents')).then(() => false, () => true)).toBe(true);
     await page.locator('#file-path').fill('/missing');
     await page.getByRole('button', { name: '前往', exact: true }).click();
     await expect(page.locator('.file-error')).toContainText('无法读取目录');
@@ -91,8 +140,9 @@ async function main() {
     await page.locator('#lock-button').click();
     await expect(page.locator('#unlock-form')).toBeVisible();
     if (errors.length) throw new Error(errors.join('; '));
-    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload dialog and skip', 'delete confirmation', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload dialog and skip', 'delete confirmation and cancel preserves files', 'recursive deletion includes nested and hidden files', 'slow deletion exposes progress without blocking navigation or status', 'success removes row before a stalled refresh and shows success message', 'listing timeout enables navigation and ignores late results', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
   } finally {
+    releaseRemoval?.(); releaseListing?.();
     if (app) await app.close();
     await server.close();
   }

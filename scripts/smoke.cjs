@@ -38,16 +38,21 @@ async function main() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${directory}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: directory }, timeout: 60000 });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     return page;
   }
   try {
     let page = await launch(profile);
     const userData = await app.evaluate(({ app }) => app.getPath('userData'));
     if (path.resolve(userData) !== path.resolve(profile)) throw new Error('测试配置目录未隔离');
-    await page.locator('#vault-password').fill('correct horse battery staple');
-    await page.locator('#confirm-password').fill('correct horse battery staple');
-    await page.getByRole('button', { name: '创建保险库', exact: true }).click();
+    async function call(action, payload) {
+      const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    }
+    await call('create', { password: 'correct horse battery staple', question: '我第一所学校的名称是什么？', answer: 'first-device-answer' });
+    await call('enableBackups', { currentPassword: 'correct horse battery staple', newPassword: 'separate shared data password', confirmation: 'separate shared data password' });
+    await page.reload();
     await expect(page.locator('#view-title')).toHaveText('所有主机');
     await page.locator('#new-button').click();
     await page.locator('#host-name').fill('本地 SSH 验证');
@@ -89,10 +94,11 @@ async function main() {
     await page.screenshot({ path: path.join(__dirname, '../artifacts/terminal.png'), scale: 'css' });
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-settings').click());
     await app.evaluate(({ dialog }, filename) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] }); }, sync);
-    await page.getByRole('button', { name: '选择文件夹', exact: true }).click();
+    await page.locator('#backup-enabled').check();
+    await page.getByRole('button', { name: '修改备份目录', exact: true }).click();
     await expect(page.locator('.break-path')).toHaveText(sync);
     await app.evaluate(({ dialog }, filename) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename }); }, backup);
-    await page.getByRole('button', { name: '导出加密文件', exact: true }).click();
+    await page.getByRole('button', { name: '导出备份文件', exact: true }).click();
     await expect.poll(async () => fs.readFile(backup, 'utf8').catch(() => '')).toContain('"format":"ternest"');
     const encrypted = await fs.readFile(backup, 'utf8');
     if (encrypted.includes('local-ssh-test-password') || encrypted.includes('127.0.0.1')) throw new Error('备份含明文资料');
@@ -101,12 +107,15 @@ async function main() {
     await app.close(); app = null;
 
     page = await launch(path.join(root, 'second-profile'));
-    await page.locator('#vault-password').fill('correct horse battery staple');
     await app.evaluate(({ dialog }, filename) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] }); }, backup);
-    await page.getByRole('button', { name: '已有其他设备？从加密文件恢复', exact: true }).click();
+    await call('restore', { dataPassword: 'separate shared data password' });
+    await call('create', { password: 'second device local password', question: '我童年居住的城市是什么？', answer: 'second-device-answer' });
+    await page.reload();
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-settings').click());
     await expect(page.locator('#view-title')).toHaveText('设置');
     await app.evaluate(({ dialog }, filename) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] }); }, sync);
-    await page.getByRole('button', { name: '选择文件夹', exact: true }).click();
+    await page.locator('#backup-enabled').check();
+    await page.getByRole('button', { name: '修改备份目录', exact: true }).click();
     await page.locator('[data-view="hosts"]').click();
     await expect(page.locator('.host-name')).toHaveText('本地 SSH 验证');
     await page.getByRole('button', { name: '连接', exact: true }).click();

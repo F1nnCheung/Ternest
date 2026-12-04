@@ -24,19 +24,19 @@ Screenshots come from the current application and use fictional `example.com` co
 | TCP forwarding | Saved local and remote forwarding rules; listeners restricted to loopback addresses |
 | Keys and snippets | Private key import, public fingerprints, associated hosts, and editable multiline commands with confirmation before insertion |
 | VPN | Import or manually enter `.ovpn` TUN and WireGuard profiles; optional encrypted password storage; connect and disconnect |
-| Local encryption and sync | Encrypted vaults and backups; configuration sync through a folder you manage |
+| Local encryption and resource backups | Encrypted vaults, scheduled backups and manual export; restore on a new computer with its own unlock password |
 | Appearance and locking | Chinese and English; light, dark, and system themes; manual, system-screen, and idle locking |
 
 ## Install and download
 
-Current release: **v1.0.1**.
+Current release: **v1.0.2**.
 
 | System and processor | Package name |
 | --- | --- |
-| macOS Intel (x64) | [Ternest-1.0.1-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-x64.dmg) |
-| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.1-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-arm64.dmg) |
-| Windows x64 installer | [Ternest-1.0.1-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Setup.exe) |
-| Windows x64 portable | [Ternest-1.0.1-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Portable.exe) |
+| macOS Intel (x64) | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
+| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
+| Windows x64 installer | [Ternest-1.0.2-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Setup.exe) |
+| Windows x64 portable | [Ternest-1.0.2-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Portable.exe) |
 
 Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository. Linux packages are not currently provided.
 
@@ -46,15 +46,15 @@ On Windows, use `Setup.exe` for the installation wizard or `Portable.exe` to run
 
 ## Getting started
 
-1. Create a master password with at least **6 characters**. It cannot be recovered; keep it safe.
+1. Start directly in the host list. Workspace locking is off by default. Enable it in Settings to set a device password of at least **6 characters** and a security question.
 2. Add a host with its address, port, username, and authentication method. You can leave the host password unsaved and enter it when connecting.
 3. Verify the SHA-256 host fingerprint with the server administrator. A changed stored fingerprint blocks the connection.
 4. Switch between terminal and SFTP in the same session. Directory changes wait for the shell prompt if the terminal is busy or has pending input.
-5. For another device, export an encrypted backup, restore it using the same master password, then select the same sync folder.
+5. Enable automatic backups and set an independent backup passphrase. Choose a `.ternest` file, then enter its passphrase to restore into an empty vault on another computer; device locking and recovery settings are not inherited.
 
-The folder can be managed by Syncthing, cloud storage, or a network filesystem. Sync contains encrypted configuration, not SFTP file transfers. Deletions also sync, so keep independent backups. Two separately created vaults do not merge automatically.
+Each backup is a separate encrypted configuration snapshot. SFTP transfers are excluded, earlier backups are retained, and files in the folder are never read or merged. Keep additional copies on another device.
 
-The Settings menu jumps to appearance, encrypted folder sync, workspace locking, or local terminal settings. Sync intervals are 1, 5, 10, 15, 30, or 60 minutes. Idle locking supports 1–30 minutes or Never. Settings and instructions reflect the current macOS or Windows platform.
+Backups and workspace locking are both off by default. Backup passphrase, interval, folder, status and export appear only when backups are enabled. Enabling backups creates Ternest in the system Documents folder. Selecting a folder containing `.ternest` files prompts you to restore without importing automatically. Password, recovery and idle-lock controls, the lock button and system screen-lock behavior require workspace locking. Disabling locking keeps your password and security question for reuse when re-enabled. Windows uninstall removes configuration. On macOS use the in-app uninstall cleanup; dragging the app to Trash alone leaves configuration. Independent backups are kept.
 
 ## VPN support
 
@@ -76,11 +76,11 @@ VPN passwords enter encrypted storage and sync only when Save password is select
 
 ## Data and security
 
-- Vaults use **AES-256-GCM**, with keys derived from the master password using scrypt. The project has not received an independent security audit.
+- Vaults use **AES-256-GCM**, with independent keys derived from the two passwords using scrypt. Shared data keys are stored encrypted inside the local vault; passwords are not stored in plaintext. The project has not received an independent security audit.
 - Locking hides the workspace, clears the vault decryption key, and prevents new input and file operations. Existing sessions, forwarding, VPN tunnels, and transfers already in progress keep running. Locking does not disconnect them.
-- Encrypted backups and sync files use the `.ternest` extension. Export a backup before upgrading and update all syncing devices together.
+- Encrypted backups use the `.ternest` extension. Export a backup before upgrading; older backups can still be restored.
 - Data defaults to a `Ternest` folder in the system application data directory. Use `--data-dir` with an absolute path for another location.
-- Local operations run with the current user's permissions. Encryption cannot protect a compromised operating system or an unlocked process. There is currently no interface for changing the master password, revoking devices, or remote wiping.
+- Local operations run with the current user's permissions. Encryption cannot protect a compromised operating system or unlocked process. Device password changes do not affect other devices or existing backups. Security questions are excluded from backups. Changing the data password affects new backups; older backups still need their original data password and are not revoked. Remote wiping is unavailable.
 
 See [security](SECURITY.md), [data and privacy](PRIVACY.md), and the [verification record](docs/verification.md).
 

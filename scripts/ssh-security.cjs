@@ -37,13 +37,13 @@ async function main() {
   try {
     const port = await listen(0);
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${path.join(root, 'profile')}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: path.join(root, 'profile') }, timeout: 60000 });
-    const page = await app.firstWindow(); await page.waitForSelector('#unlock-form');
+    const page = await app.firstWindow(); await page.waitForSelector('#content > *');
     async function call(action, payload = {}) {
       const result = await page.evaluate(async ({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     }
-    await call('create', { password: 'correct horse battery staple' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' });
     await app.evaluate(({ dialog }, filename) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] }); }, keyFile);
     const imported = await call('importKey');
     const key = imported.records.find(record => record.type === 'key');

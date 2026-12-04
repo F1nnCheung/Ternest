@@ -13,10 +13,10 @@ async function main() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root, ZDOTDIR: root }, timeout: 60000 });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
-    await page.locator('#vault-password').fill('correct horse battery staple');
-    await page.locator('#confirm-password').fill('correct horse battery staple');
-    await page.getByRole('button', { name: '创建保险库', exact: true }).click();
+    await page.waitForSelector('#content > *');
+    const setup = await page.evaluate(() => window.ternest.call('create', { password: 'correct horse battery staple', question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer' }));
+    if (!setup.ok) throw new Error(setup.error);
+    await page.reload();
     await expect(page.locator('#local-terminal-action')).toHaveCount(0);
     await expect(page.locator('#local-terminal-button')).toBeVisible();
     await page.locator('#local-terminal-button').click();
@@ -78,7 +78,7 @@ async function main() {
     const secondId = await page.evaluate(() => state.activeSession);
     if (firstPid === secondPid) throw new Error('本机终端没有使用独立 Shell');
     await page.locator('#hosts-tab').click();
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-sftp-menu').click());
+    await page.evaluate(() => setView('sftp'));
     await expect(page.locator('.empty')).toContainText('先连接一台服务器');
     await page.locator('#workspace-tabs [role="tab"][data-action="session"]').last().click();
     await page.locator('#workspace-tabs [role="tab"][aria-selected="true"]').focus();

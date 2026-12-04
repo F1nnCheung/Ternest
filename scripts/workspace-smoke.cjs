@@ -22,13 +22,13 @@ async function main() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${profile}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: profile }, timeout: 60000 });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     }
-    await call('create', { password: 'correct horse battery staple' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' });
     await call('save', { type: 'host', value: { name: '工作台 SFTP', address: '127.0.0.1', port: server.port, username: 'tester', auth: 'password', password: 'sftp-test-password' } });
     await page.reload();
     await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -128,7 +128,7 @@ async function main() {
     await expect(page.locator('#key-field')).toBeVisible();
     await expect(page.locator('#password-field')).toBeHidden();
     await page.locator('#hosts-tab').click();
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-sftp-menu').click());
+    await page.evaluate(() => openWorkspaceView('sftp'));
     await expect(right.locator('thead')).toContainText('Name');
     await expect(page.locator('[data-file-action=choose], [data-file-action=open]')).toHaveCount(0);
     await expect(right.locator('.file-name').filter({ hasText: '下载资料' })).toBeVisible();
@@ -165,7 +165,7 @@ async function main() {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(await page.evaluate(() => [...state.sessions.values()][0].terminal.options.theme.background)).toBe('#191d23');
     await page.locator('#hosts-tab').click();
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-sftp-menu').click());
+    await page.evaluate(() => openWorkspaceView('sftp'));
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../artifacts/sftp-dark.png'), scale: 'css' });
     for (const width of [900, 740]) {
@@ -186,7 +186,7 @@ async function main() {
     await expect(page.locator('.window-titlebar')).toHaveCSS('background-color', await page.locator('.workspace-tabbar').evaluate(element => getComputedStyle(element).backgroundColor));
     expect(await page.evaluate(() => [...state.sessions.values()][0].terminal.options.theme.background)).toBe('#fafbfc');
     await page.locator('#hosts-tab').click();
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-sftp-menu').click());
+    await page.evaluate(() => openWorkspaceView('sftp'));
     await page.screenshot({ path: path.join(__dirname, '../artifacts/sftp-light.png'), scale: 'css' });
     const originalSession = await page.evaluate(() => state.activeSession);
     await page.locator('#hosts-tab').click();
