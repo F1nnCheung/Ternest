@@ -7,7 +7,7 @@ async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-app-menu-'));
   let app;
   try {
-    app = await electron.launch({args:[path.join(__dirname,'electron-test.cjs')],env:{...process.env,TERNEST_TEST_PROFILE:root},timeout:60000});
+    app = await electron.launch({executablePath:process.env.TERNEST_TEST_EXECUTABLE || undefined,args:process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname,'electron-test.cjs')],env:{...process.env,TERNEST_TEST_PROFILE:root},timeout:60000});
     const page = await app.firstWindow();
     const errors=[]; page.on('pageerror',error=>errors.push(error.message));
     await page.waitForSelector('#unlock-form');
@@ -75,19 +75,19 @@ async function main() {
       await page.evaluate(language=>window.ternestI18n.set(language),language);
       for(const width of [1440,740]) {
         await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,900),width);
+        await page.mouse.move(0,0);
+        await page.evaluate(()=>document.activeElement.blur());
         const layout=await page.locator('.sidebar-bottom').evaluate(node=>{
           const caption=node.querySelector('.vault-caption').getBoundingClientRect();const settings=node.querySelector('.sidebar-settings').getBoundingClientRect();
           return {sameRow:settings.top>=caption.top&&settings.bottom<=caption.bottom,separate:settings.left>=caption.right,overflow:node.scrollWidth>node.clientWidth};
         });
         expect(layout).toEqual({sameRow:true,separate:true,overflow:false});
         const settingsStyle = await page.locator('.sidebar-settings').evaluate(node => { const style = getComputedStyle(node); return { background: style.backgroundColor, borderWidth: style.borderTopWidth, radius: style.borderRadius }; });
-        const backgroundAlpha = settingsStyle.background.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1];
-        expect(Number(backgroundAlpha || 0)).toBeLessThanOrEqual(0.05);
+        await expect.poll(()=>page.locator('.sidebar-settings').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
         expect(settingsStyle.borderWidth).toBe('0px');
         expect(settingsStyle.radius).toBe('6px');
         await page.locator('.sidebar-settings').hover();
-        const hoverBackground = await page.locator('.sidebar-settings').evaluate(node => getComputedStyle(node).backgroundColor);
-        expect(hoverBackground).not.toMatch(/transparent|rgba\([^)]*, 0\)$/);
+        await expect.poll(()=>page.locator('.sidebar-settings').evaluate(node=>{const color=getComputedStyle(node).backgroundColor;const alpha=color.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1];return node.matches(':hover') && (alpha === undefined ? color.startsWith('rgb(') : Number(alpha)>=0.99);})).toBe(true);
       }
     }
     await page.locator('.sidebar-settings').click();
