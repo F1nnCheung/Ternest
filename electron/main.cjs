@@ -17,6 +17,7 @@ const { configurationDirectory } = require('../lib/config-directory.cjs');
 const { vpnProfile, vpnCredentials, vpnRuntimes, VpnConnection } = require('../lib/vpn.cjs');
 const { manageMacHelper } = require('../lib/mac-vpn.cjs');
 const { manualVpnProfile } = require('../lib/vpn-manual.cjs');
+const { links: productLinks, checkForUpdates } = require('../lib/updates.cjs');
 const macVpnSystemHelperEnabled = require('../package.json').ternestFeatures?.macVpnSystemHelper === true;
 
 let windowRef;
@@ -30,25 +31,31 @@ const vpnSessionCredentials = new Map();
 let quitting = false;
 let interfaceLanguage = 'zh-CN';
 let lastLocalBell = 0;
-function navigateFromMenu(view, section) {
+let lastUpdateCheck;
+function applicationVersion() { return app.isPackaged ? app.getVersion() : require('../package.json').version; }
+function navigateFromMenu(view, section, creation) {
   if (!windowRef) createWindow();
   if (windowRef.isMinimized()) windowRef.restore();
   windowRef.show(); windowRef.focus();
-  if (windowRef.webContents.isLoadingMainFrame()) windowRef.webContents.once('did-finish-load', () => send({ event: 'navigate', view, section }));
-  else send({ event: 'navigate', view, section });
+  if (windowRef.webContents.isLoadingMainFrame()) windowRef.webContents.once('did-finish-load', () => send({ event: 'navigate', view, section, creation }));
+  else send({ event: 'navigate', view, section, creation });
 }
 function installApplicationMenu() {
   const english = interfaceLanguage === 'en';
   const vpnSupport = process.platform === 'darwin' ? english ? 'macOS VPN connections require separately installed engines.' : 'macOS VPN 连接需独立安装连接引擎。' : process.platform === 'win32' ? english ? 'Windows VPN connections require separately installed engines and drivers.' : 'Windows VPN 连接需独立安装连接引擎及驱动。' : english ? 'VPN connections are not supported on this platform.' : '当前平台暂不支持 VPN 连接。';
-  app.setAboutPanelOptions({ applicationName: 'Ternest', applicationVersion: app.getVersion(), iconPath: path.join(__dirname, '../ui/assets/app-icon.png'), credits: english ? `SSH / SFTP / TCP forwarding\nVPN: .ovpn (TUN) and WireGuard .conf\n${vpnSupport} No VPN service or provider account login is included.` : `SSH / SFTP / TCP 端口转发\nVPN：.ovpn（TUN）与 WireGuard .conf\n${vpnSupport}不提供 VPN 服务或服务商账号直连。` });
+  app.setAboutPanelOptions({ applicationName: 'Ternest', applicationVersion: applicationVersion(), iconPath: path.join(__dirname, '../ui/assets/app-icon.png'), credits: english ? `SSH / SFTP / TCP forwarding\nVPN: .ovpn (TUN) and WireGuard .conf\n${vpnSupport} No VPN service or provider account login is included.` : `SSH / SFTP / TCP 端口转发\nVPN：.ovpn（TUN）与 WireGuard .conf\n${vpnSupport}不提供 VPN 服务或服务商账号直连。` });
   const settings = { id: 'open-settings', label: english ? 'Settings' : '设置', accelerator: 'CmdOrCtrl+,', click: () => navigateFromMenu('sync') };
   const template = [];
-  if (process.platform === 'darwin') template.push({ label: 'Ternest', submenu: [{ role: 'about' }, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] });
-  template.push({ label: english ? 'File' : '文件', submenu: [{ label: english ? 'All hosts' : '全部主机', click: () => navigateFromMenu('hosts') }, { id: 'open-sftp-menu', label: english ? 'SFTP Files' : 'SFTP 文件', click: () => navigateFromMenu('sftp') }, { type: 'separator' }, { role: 'close' }] });
+  const about = { id:'about-ternest', label:english ? 'About Ternest' : '关于 Ternest', click:() => navigateFromMenu('about') };
+  const updates = { id:'check-updates', label:english ? 'Check for updates' : '检查更新', click:() => navigateFromMenu('about', 'updates') };
+  if (process.platform === 'darwin') template.push({ label: 'Ternest', submenu: [about, updates, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] });
+  const creationItems = [['host','hosts','新建主机','New host'], ['forward','forwards','新建转发规则','New forwarding rule'], ['vpn-import','vpn','导入 VPN','Import VPN'], ['vpn-manual','vpn','新建 VPN','New VPN'], ['key','keys','导入密钥','Import key'], ['snippet','snippets','新建命令片段','New snippet']];
+  template.push({ label: english ? 'File' : '文件', submenu: [...creationItems.map(([creation, view, chinese, translated]) => ({ id:`new-${creation}`, label:english ? translated : chinese, click:() => navigateFromMenu(view, undefined, creation) })), { type:'separator' }, { label: english ? 'All hosts' : '全部主机', click: () => navigateFromMenu('hosts') }, { id: 'open-sftp-menu', label: english ? 'SFTP Files' : 'SFTP 文件', click: () => navigateFromMenu('sftp') }, { type: 'separator' }, { role: 'close' }] });
   template.push({ role: 'editMenu' });
   const settingsSections = [['appearance', '外观', 'Appearance'], ['sync', '加密文件同步', 'Encrypted folder sync'], ['security', '锁定工作台', 'Lock workspace'], ['local-terminal', '本机终端', 'Local terminal']];
   template.push({ id: 'settings-menu', label: english ? 'Settings' : '设置', submenu: settingsSections.map(([section, chinese, translated]) => ({ id: process.platform !== 'darwin' && section === 'appearance' ? 'open-settings' : `settings-${section}`, label: english ? translated : chinese, accelerator: process.platform !== 'darwin' && section === 'appearance' ? settings.accelerator : undefined, click: () => navigateFromMenu('sync', section) })) });
   template.push({ role: 'viewMenu' }, { role: 'windowMenu' });
+  template.push({ id:'help-menu', label:english ? 'Help' : '帮助', submenu:[{ id:'open-documentation', label:english ? 'Documentation' : '文档', click:() => shell.openExternal(productLinks.documentation).catch(() => {}) }, { id:'report-issue', label:english ? 'Report an issue' : '问题反馈', click:() => shell.openExternal(productLinks.issues).catch(() => {}) }, ...(process.platform === 'darwin' ? [] : [{type:'separator'}, about, updates])] });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 const dialogTitles = {
@@ -105,6 +112,25 @@ function lock(disconnect = false) {
 }
 
 async function action(name, payload = {}) {
+  if (name === 'appInfo') return { version:applicationVersion(), platform:process.platform, arch:process.arch };
+  if (name === 'checkUpdates') {
+    lastUpdateCheck = null;
+    lastUpdateCheck = await checkForUpdates({currentVersion:applicationVersion()});
+    return lastUpdateCheck;
+  }
+  if (name === 'openProductLink') {
+    if (!Object.hasOwn(productLinks, payload.kind)) throw new Error('链接无效');
+    await shell.openExternal(productLinks[payload.kind]); return {};
+  }
+  if (name === 'openUpdateDownload') {
+    const download = lastUpdateCheck?.available && lastUpdateCheck.downloads.find(item => item.name === payload.name);
+    if (!download) throw new Error('请先检查更新并选择可用安装包');
+    await shell.openExternal(download.url); return {};
+  }
+  if (name === 'openUpdateRelease') {
+    if (!lastUpdateCheck?.releaseUrl) throw new Error('请先检查更新');
+    await shell.openExternal(lastUpdateCheck.releaseUrl); return {};
+  }
   if (name === 'appearance') {
     if (!['light', 'dark', 'system'].includes(payload.theme) || !['zh-CN', 'en'].includes(payload.language)) throw new Error('Invalid appearance settings');
     if (interfaceLanguage !== payload.language) { interfaceLanguage = payload.language; installApplicationMenu(); }
@@ -484,6 +510,7 @@ app.whenReady().then(async () => {
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   ipcMain.handle('ternest:action', (event, name, payload) => {
     if (!authorized(event)) return { ok: false, error: '请求来源无效' };
+    if (name === 'checkUpdates') return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
     if (!['status', 'sync', 'appearance', 'localTerminalBell', 'forwardList', 'vpnStatus', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
     return enqueue(async () => { try { return { ok: true, data: await action(name, payload) }; } catch (error) { return { ok: false, error: error.message }; } });
   });

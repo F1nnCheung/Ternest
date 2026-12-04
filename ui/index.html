@@ -24,7 +24,7 @@
         <button class="nav-item" data-view="snippets" title="命令片段" aria-label="命令片段"><span data-icon="square-terminal"></span><span class="nav-label">命令片段</span></button>
       </nav>
       <section class="session-section" aria-label="会话列表"><h2 class="nav-caption">会话<span id="session-count">0</span></h2><div class="session-nav" id="session-nav"></div></section>
-      <div class="sidebar-bottom"><div class="vault-caption"><span data-icon="shield-check"></span><div><strong>本地保险库</strong><div class="sync-label"><span class="status-dot" id="vault-dot"></span><span id="sync-state">保险库已锁定</span></div></div></div><button class="nav-item" data-view="sync" title="设置" aria-label="设置"><span data-icon="settings-2"></span><span class="nav-label">设置</span></button></div>
+      <div class="sidebar-bottom"><div class="vault-caption"><span data-icon="shield-check"></span><div><strong>本地保险库</strong><div class="sync-label"><span class="status-dot" id="vault-dot"></span><span id="sync-state">保险库已锁定</span></div></div></div><button class="icon-button sidebar-settings" data-view="sync" title="设置" aria-label="设置"><span data-icon="settings-2"></span></button></div>
     </aside>
     <main class="workspace">
       <div class="workspace-tabbar" id="workspace-tabbar"><div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="工作区页签"></div><div id="workspace-mode" class="workspace-mode" role="group" aria-label="会话视图"></div><button class="icon-button tabbar-local" id="local-terminal-button" data-action="local-terminal" title="打开本机终端" aria-label="打开本机终端"><span data-icon="square-terminal"></span></button><button class="icon-button" id="lock-button" title="锁定工作台" aria-label="锁定工作台"><span data-icon="lock-keyhole"></span></button></div>
@@ -44,6 +44,7 @@
   <script src="./sftp.js"></script>
   <script src="./forwards.js"></script>
   <script src="./vpn.js"></script>
+  <script src="./about.js"></script>
   <script src="./tooltips.js"></script>
 </body>
 </html>

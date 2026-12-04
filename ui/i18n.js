@@ -1,5 +1,15 @@
 (() => {
   const messages = {
+    '关于 Ternest': 'About Ternest', '版本信息、使用文档与更新下载': 'Version information, documentation and downloads', '关于与更新': 'About and updates',
+    'SSH、文件传输与网络工具，本地加密保存连接资料': 'SSH, file transfers and network tools with locally encrypted connection details',
+    '产品介绍网站': 'Product website', '使用手册': 'User guide', '问题反馈': 'Report an issue', '软件更新': 'Software updates',
+    '手动查询公开正式版本，下载后自行安装': 'Check public stable releases manually; download and install updates yourself',
+    '检查更新': 'Check for updates', '正在检查更新…': 'Checking for updates…', '发现新版本': 'New version available',
+    '当前已是最新版本': 'You are up to date', '暂时没有公开正式版本': 'No public stable release is available',
+    '该版本暂无适合当前系统和芯片的安装包': 'No installer is available for this system and processor', '下载适配此 Mac 的安装包': 'Download for this Mac',
+    '查看发布说明': 'View release notes', '安装版': 'Installer', '免安装版': 'Portable', '暂时无法检查更新，请稍后重试': 'Could not check for updates. Try again later.',
+    '版本信息无效': 'Invalid release information', '链接无效': 'Invalid link', '请先检查更新': 'Check for updates first',
+    '请先检查更新并选择可用安装包': 'Check for updates and choose an available installer first',
     '显示密码': 'Show password', '隐藏密码': 'Hide password',
     '显示': 'Shown', '项': 'items', '共': 'Total', '升序': 'Sort ascending', '降序': 'Sort descending',
     '同名项目已存在': 'An item with this name already exists', '目标位置已存在同名项目：': 'An item with this name already exists at the destination:',

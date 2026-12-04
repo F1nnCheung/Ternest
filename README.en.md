@@ -29,14 +29,14 @@ Screenshots come from the current application and use fictional `example.com` co
 
 ## Install and download
 
-Current release: **v1.0.0**.
+Current release: **v1.0.1**.
 
 | System and processor | Package name |
 | --- | --- |
-| macOS Intel (x64) | [Ternest-1.0.0-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-macOS-x64.dmg) |
-| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.0-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-macOS-arm64.dmg) |
-| Windows x64 installer | [Ternest-1.0.0-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-Windows-x64-Setup.exe) |
-| Windows x64 portable | [Ternest-1.0.0-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.0/Ternest-1.0.0-Windows-x64-Portable.exe) |
+| macOS Intel (x64) | [Ternest-1.0.1-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-x64.dmg) |
+| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.1-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-macOS-arm64.dmg) |
+| Windows x64 installer | [Ternest-1.0.1-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Setup.exe) |
+| Windows x64 portable | [Ternest-1.0.1-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.1/Ternest-1.0.1-Windows-x64-Portable.exe) |
 
 Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository. Linux packages are not currently provided.
 

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('ternest', {
   platform: process.platform,
   macVpnSystemHelper: process.argv.includes('--ternest-mac-vpn-system-helper'),
   call(action, payload) {
+    if (['appInfo', 'checkUpdates', 'openProductLink', 'openUpdateDownload', 'openUpdateRelease'].includes(action)) return ipcRenderer.invoke('ternest:action', action, payload);
     if (action === 'vpnAuthorize') return ipcRenderer.invoke('ternest:action', action, payload);
     if (!['localClipboardRead', 'localClipboardWrite', 'localTerminalBell', 'vpnStatus', 'vpnRuntimeHelp', 'vpnImport', 'vpnSave', 'vpnCancelImport', 'vpnConnect', 'vpnDisconnect', 'shellDirectory', 'shellChangeDirectory', 'preferences', 'appearance', 'localMkdir', 'forwardList', 'forwardStart', 'forwardStop'].includes(action) && !allowed.has(action)) return Promise.reject(new Error('操作不支持'));
     return ipcRenderer.invoke('ternest:action', action, payload);
