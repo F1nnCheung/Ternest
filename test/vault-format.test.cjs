@@ -11,10 +11,14 @@ const password = 'correct horse battery staple';
 function previousContents(vault, payload = vault.payload) {
   const format = 'previous-app';
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', vault.key, iv);
+  const material = payload.dataEncryption ? null : vault.payload.dataEncryption;
+  const key = material ? Buffer.from(material.key, 'base64') : vault.key;
+  const salt = material ? material.salt : vault.salt.toString('base64');
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(`${format}:1:${vault.vaultId}`));
   const data = Buffer.concat([cipher.update(JSON.stringify(payload)), cipher.final()]);
-  return JSON.stringify({ format, version: 1, vaultId: vault.vaultId, kdf: 'scrypt-32768-8-1', salt: vault.salt.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
+  if (material) key.fill(0);
+  return JSON.stringify({ format, version: 1, vaultId: vault.vaultId, kdf: 'scrypt-32768-8-1', salt, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
 }
 
 async function fixture(context) {

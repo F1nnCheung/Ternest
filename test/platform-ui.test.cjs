@@ -101,6 +101,9 @@ for (const platform of ['darwin', 'win32']) {
       const items = flatten(messages.menu);
       const creation = items.filter(item => /^new-(host|forward|vpn-import|vpn-manual|key|snippet)$/.test(item.id));
       assert.equal(creation.length, 6);
+      assert.ok(!items.some(item => item.id === 'open-sftp-menu'));
+      const fileMenu = messages.menu.find(item => item.label === (language === 'en' ? 'File' : '文件'));
+      assert.ok(!fileMenu.submenu.some(item => ['全部主机', 'All hosts', 'SFTP 文件', 'SFTP Files'].includes(item.label)));
       assert.deepEqual(Array.from(creation, item => item.label), language === 'en' ? ['New host','New forwarding rule','Import VPN','New VPN','Import key','New snippet'] : ['新建主机','新建转发规则','导入 VPN','新建 VPN','导入密钥','新建命令片段']);
       const help = items.find(item => item.id === 'help-menu');
       assert.ok(help.submenu.some(item => item.id === 'open-documentation'));

@@ -4,19 +4,20 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeRemove, interactiveShell } = {}) {
+async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, beforeList, beforeRemove, beforeRequest, interactiveShell, execCommands = false, execPath } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-server-')));
   const home = path.join(root, 'home');
   await fs.mkdir(home);
   const hostKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
   const clients = new Set();
   const terminals = new Set();
+  const executions = new Set();
   const openHandles = new Set();
   let authentications = 0;
   const status = utils.sftp.STATUS_CODE;
   const stats = attributes => ({ mode: attributes.mode, uid: attributes.uid, gid: attributes.gid, size: attributes.size, atime: Math.floor(attributes.atimeMs / 1000), mtime: Math.floor(attributes.mtimeMs / 1000) });
   const local = remote => {
-    if (interactiveShell) {
+    if (interactiveShell || execCommands) {
       const resolved = path.resolve(home, remote);
       if (resolved !== root && !resolved.startsWith(root + path.sep)) throw Object.assign(new Error('Outside test root'), { code: 'EACCES' });
       return resolved;
@@ -35,9 +36,19 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeR
       const session = accept();
       session.on('pty', acceptPty => acceptPty());
       session.on('window-change', acceptChange => acceptChange?.());
-      if (interactiveShell) session.on('exec', (acceptExec, rejectExec, info) => {
-        if (info.command !== 'printf \'%s\' "$SHELL"') return rejectExec();
-        const channel = acceptExec(); channel.write(interactiveShell); channel.exit(0); channel.end();
+      if (interactiveShell || execCommands) session.on('exec', (acceptExec, rejectExec, info) => {
+        if (info.command === 'printf \'%s\' "$SHELL"') {
+          const channel = acceptExec(); channel.write(interactiveShell || '/bin/sh'); channel.exit(0); channel.end(); return;
+        }
+        if (!execCommands) return rejectExec();
+        const channel = acceptExec();
+        const child = require('node:child_process').spawn('/bin/sh', ['-c', info.command], { cwd: home, env: { ...process.env, ...(execPath ? { PATH: execPath } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
+        executions.add(child);
+        channel.pipe(child.stdin); child.stdin.on('error', () => {});
+        child.stdout.on('data', data => channel.write(data)); child.stderr.on('data', data => channel.stderr.write(data));
+        child.on('close', code => { executions.delete(child); channel.exit(code ?? 1); channel.end(); });
+        channel.on('close', () => { if (executions.has(child)) child.kill(); });
+        channel.on('signal', (acceptSignal, _rejectSignal, infoSignal) => { acceptSignal?.(); child.kill(infoSignal.name === 'TERM' ? 'SIGTERM' : 'SIGKILL'); });
       });
       session.on('shell', acceptShell => {
         const channel = acceptShell();
@@ -60,15 +71,15 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeR
           return handles.get(buffer.readUInt32BE());
         };
         const operation = (event, callback) => stream.on(event, (requestId, ...args) => {
-          Promise.resolve().then(() => callback(requestId, ...args)).catch(error => {
+          Promise.resolve().then(async () => { if (beforeRequest) await beforeRequest(event, args); return callback(requestId, ...args); }).catch(error => {
             stream.status(requestId, error.code === 'ENOENT' ? status.NO_SUCH_FILE : error.code === 'EACCES' ? status.PERMISSION_DENIED : status.FAILURE, error.message);
           });
         });
         operation('REALPATH', async (requestId, remote) => {
-          const canonical = interactiveShell ? remote : path.posix.resolve('/home', remote);
+          const canonical = interactiveShell || execCommands ? remote : path.posix.resolve('/home', remote);
           const resolved = await fs.realpath(local(canonical));
           if (resolved !== root && !resolved.startsWith(root + path.sep)) throw Object.assign(new Error('Outside test root'), { code: 'EACCES' });
-          stream.name(requestId, [{ filename: interactiveShell ? resolved : '/' + path.relative(root, resolved).split(path.sep).join('/'), attrs: {} }]);
+          stream.name(requestId, [{ filename: interactiveShell || execCommands ? resolved : '/' + path.relative(root, resolved).split(path.sep).join('/'), attrs: {} }]);
         });
         operation('STAT', async (requestId, remote) => stream.attrs(requestId, stats(await fs.stat(local(remote)))));
         operation('LSTAT', async (requestId, remote) => stream.attrs(requestId, stats(await fs.lstat(local(remote)))));
@@ -96,7 +107,7 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeR
           const { bytesRead } = await file.read(data, 0, data.length, offset);
           if (bytesRead) stream.data(requestId, data.subarray(0, bytesRead)); else stream.status(requestId, status.EOF);
         });
-        operation('WRITE', async (requestId, buffer, offset, data) => { await handle(buffer).file.write(data, 0, data.length, offset); stream.status(requestId, status.OK); });
+        operation('WRITE', async (requestId, buffer, offset, data) => { if (beforeWrite) await beforeWrite(); await handle(buffer).file.write(data, 0, data.length, offset); stream.status(requestId, status.OK); });
         operation('CLOSE', async (requestId, buffer) => {
           const value = handle(buffer);
           if (value.file) { await value.file.close(); openHandles.delete(value.file); }
@@ -114,6 +125,7 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeR
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return { root, home, port: server.address().port, authentications: () => authentications, async close() {
     for (const terminal of terminals) terminal.kill(); terminals.clear();
+    for (const child of executions) child.kill(); executions.clear();
     for (const client of clients) client._sock?.destroy();
     await new Promise(resolve => server.close(resolve));
     for (const file of openHandles) await file.close().catch(() => {});

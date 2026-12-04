@@ -21,7 +21,7 @@ async function main() {
     const page = await app.firstWindow();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
     const errors = []; page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
@@ -34,8 +34,12 @@ async function main() {
       else await page.screenshot({ path: path.join(output, `${name}.png`), scale: 'css' });
     }
     await page.evaluate(() => { window.ternestTheme.set('light'); window.ternestI18n.set('zh-CN'); });
-    await capture('vault', '.welcome');
-    await call('create', { password: 'manual fixture password' }); await page.reload();
+    await page.locator('[data-view=sync]').click();
+    await page.locator('#workspace-lock-enabled').click();
+    await capture('vault', '.vault-security-dialog');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'manual fixture password', dataPassword: 'manual fixture data password' }); await page.reload();
+    await call('enableBackups', { currentPassword: 'manual fixture password', newPassword: 'manual fixture data password', confirmation: 'manual fixture data password' });
     await page.locator('#new-button').click();
     await page.locator('#host-name').fill('应用服务器');
     await page.locator('#host-address').fill('app.example.com');

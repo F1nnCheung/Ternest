@@ -20,12 +20,12 @@ async function main() {
   try {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root }, timeout: 60000 });
     const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     const call = async (action, payload) => {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error); return result.data;
     };
-    await call('create', { password: 'correct horse battery staple' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' });
     await call('save', { type: 'host', value: { name: '目录同步验证', address: '127.0.0.1', port: server.port, username: 'tester', auth: 'password', password: 'sftp-test-password' } });
     await page.reload();
     await expect(page.locator('.page-heading')).toBeHidden();

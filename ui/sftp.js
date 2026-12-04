@@ -1,5 +1,7 @@
 const fileViews = new Map();
 const fileTransfers = new Map();
+const fileOperations = new Map();
+let fileRecordSequence = 0;
 let fileDrag = null;
 let pendingFileRender = false;
 let filePointerActive = false;
@@ -18,7 +20,7 @@ function enqueueFileJobs(id, side, sources, destination) {
     const jobId = crypto.randomUUID();
     const job = { id, side, source, destination, jobId, batchId };
     fileJobs.push(job);
-    fileTransfers.set(jobId, { transferId: jobId, sessionId: id, direction: side === 'local' ? 'upload' : 'download', name: source.split(/[\\/]/).filter(Boolean).at(-1), state: 'queued', bytes: 0, total: 0 });
+    fileTransfers.set(jobId, { transferId: jobId, sessionId: id, recordOrder: ++fileRecordSequence, direction: side === 'local' ? 'upload' : 'download', name: source.split(/[\\/]/).filter(Boolean).at(-1), state: 'queued', bytes: 0, total: 0 });
   }
   fileView(id).transfersOpen = true;
   if (state.view === 'sftp' && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
@@ -99,7 +101,7 @@ function fileSize(bytes) {
   return `${value.toFixed(1)} ${units[unit]}`;
 }
 function fileAction(label, action, index = '', side = 'remote', compact = false, disabled = false) {
-  const icons = { hosts: 'server', terminal: 'terminal', parent: 'arrow-up', refresh: 'refresh-cw', mkdir: 'folder-plus', upload: 'upload', uploadFolder: 'folder-up', download: 'download', rename: 'pencil', remove: 'trash-2', choose: 'folder-open', open: 'external-link', transfer: side === 'local' ? 'arrow-right' : 'arrow-left' };
+  const icons = { hosts: 'server', terminal: 'terminal', parent: 'arrow-up', refresh: 'refresh-cw', mkdir: 'folder-plus', upload: 'upload', uploadFolder: 'folder-up', download: 'download', rename: 'pencil', remove: 'trash-2', compress: 'archive', extract: 'package-open', choose: 'folder-open', open: 'external-link', transfer: side === 'local' ? 'arrow-right' : 'arrow-left' };
   return `<button type="button" class="button${compact ? ' file-icon-action' : ''}" data-file-action="${action}" data-side="${side}" data-index="${index}" aria-label="${label}" title="${label}" data-tooltip="${disabled ? t('请先选择文件或文件夹') : label}" ${disabled ? 'disabled' : ''}>${icons[action] ? icon(icons[action]) : ''}${compact ? '' : label}</button>`;
 }
 function visibleFiles(view) {
@@ -157,7 +159,22 @@ function fileSelectionActions(side, view) {
   const selected = selectedFiles(view);
   const index = selected[0]?.index ?? '';
   const transferable = selected.length && selected.every(({ entry }) => ['file', 'directory'].includes(entry.type));
-  return fileAction(side === 'local' ? t('上传到右侧') : t('下载到左侧'), 'transfer', index, side, true, !transferable || view.loading) + (side === 'remote' ? fileAction(t('重命名'), 'rename', index, side, true, selected.length !== 1 || view.loading) + fileAction(t('删除'), 'remove', index, side, true, !selected.length || view.loading) : '');
+  const archiving = view.archive?.state === 'running' || view.removal?.state === 'running';
+  const selectedName = selected.length === 1 && selected[0].entry.type === 'file' ? selected[0].entry.name : '';
+  const format = /\.tar\.gz$/i.test(selectedName) ? 'tar.gz' : selectedName.split('.').at(-1).toLowerCase();
+  const archiveActions = (view.archiveTools?.compress.length ? fileAction(t('压缩'), 'compress', index, side, true, !transferable || view.loading || archiving) : '') + (view.archiveTools?.extract.includes(format) ? fileAction(t('解压'), 'extract', index, side, true, view.loading || archiving) : '');
+  return fileAction(side === 'local' ? t('上传到右侧') : t('下载到左侧'), 'transfer', index, side, true, !transferable || view.loading) + (side === 'remote' ? archiveActions + fileAction(t('重命名'), 'rename', index, side, true, selected.length !== 1 || view.loading || archiving) + fileAction(t('删除'), 'remove', index, side, true, !selected.length || view.loading || archiving) : '');
+}
+async function detectArchiveTools(id, force = false) {
+  const view = fileView(id);
+  if (view.archiveToolsLoading || (!force && view.archiveTools)) return;
+  view.archiveToolsLoading = true;
+  try { view.archiveTools = await call('sftpArchiveTools', { id }); }
+  catch { view.archiveTools = { compress: [], extract: [] }; }
+  finally {
+    view.archiveToolsLoading = false;
+    if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === id) { closeFileMenu(); updateFileSelection('remote'); }
+  }
 }
 function fileRows(side, view) {
   const listing = view.listing;
@@ -228,7 +245,7 @@ function renderSftp() {
   state.sessions.get(id).workspaceView = 'sftp';
   content.innerHTML = h`<section class="file-workspace" aria-label="SFTP 文件管理">
     <div class="file-panes">${filePane('local', view.local)}${filePane('remote', view)}</div>
-    <details class="file-transfer-panel" ${view.transfersOpen ? 'open' : ''}><summary class="file-transfer-heading">${icon('download')}<span>传输记录</span><span id="transfer-summary"></span><span class="chevron">${icon('chevron-up')}</span></summary><div id="file-transfers"></div></details>
+    <details class="file-transfer-panel" ${view.transfersOpen ? 'open' : ''}><summary class="file-transfer-heading">${icon('list')}<span>操作记录</span><span id="transfer-summary"></span><span class="chevron">${icon('chevron-up')}</span></summary><div id="file-transfers" aria-live="polite"></div></details>
     <p class="list-footnote">同名目标会提示处理方式 · 符号链接不参与传输 · 文件内容不参与保险库同步</p></section>`;
   $('.file-transfer-panel').ontoggle = event => { if (event.target.isConnected) view.transfersOpen = event.target.open; };
   for (const side of ['local', 'remote']) {
@@ -253,6 +270,7 @@ function renderSftp() {
   updateFileSelection('local'); updateFileSelection('remote');
   updateFileSortHeaders('local', view.local); updateFileSortHeaders('remote', view);
   renderFileTransfers();
+  detectArchiveTools(id);
   if (!view.loading && !view.error && (!view.listing || (session.followTerminalDirectory && session.terminalDirectory && session.terminalDirectory !== view.listing.path))) loadFileDirectory('remote', session.followTerminalDirectory && session.terminalDirectory || '.', id, 'terminal');
   if (!view.local.listing && !view.local.loading && !view.local.error) loadFileDirectory('local', undefined, id);
   for (const side of ['local', 'remote']) {
@@ -276,9 +294,10 @@ async function loadFileDirectory(side, directory, id = state.activeSession, sour
       pane.querySelectorAll('.file-pathbar input, .file-pathbar button').forEach(element => { element.disabled = true; });
     } else renderSftp();
   }
+  let timeout;
   try {
     view.directoryRequest = call(side === 'local' ? 'localList' : 'sftpList', { id, path: directory });
-    const listing = await view.directoryRequest;
+    const listing = await Promise.race([view.directoryRequest, new Promise((_resolve, reject) => { timeout = setTimeout(() => reject(new Error(t('目录读取超时，可刷新重试或重新连接'))), 30000); })]);
     if (view.revision === revision) {
       if (changedDirectory && listing.path !== view.listing?.path) { view.query = ''; view.selectedPath = ''; fileSelection(view).clear(); view.scrollTop = 0; view.scrollLeft = 0; }
       view.listing = listing;
@@ -286,6 +305,7 @@ async function loadFileDirectory(side, directory, id = state.activeSession, sour
   } catch (error) {
     if (view.revision === revision) view.error = h`无法读取目录：${error.message}`;
   } finally {
+    clearTimeout(timeout);
     if (view.revision === revision) {
       view.loading = false; view.directoryRequest = null;
       if (state.view === 'sftp' && state.activeSession === id && state.status?.unlocked) renderSftp();
@@ -354,18 +374,90 @@ function bindFileDrag(id) {
     };
   }
 }
+function renderTerminalTransfers() {
+  const element = $('#terminal-file-progress');
+  if (!element) return;
+  const transfers = state.status?.unlocked && state.sessions.get(state.activeSession)?.kind !== 'local' ? [...fileTransfers.values()].filter(item => item.sessionId === state.activeSession && ['running', 'queued'].includes(item.state)) : [];
+  const wasHidden = element.hidden;
+  const count = element.childElementCount;
+  element.hidden = !transfers.length;
+  element.innerHTML = transfers.map(item => {
+    const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : null;
+    const label = item.state === 'queued' ? t('等待中') : percent === null ? t('正在传输') : `${percent}%`;
+    return `<div class="terminal-file-job"><span class="terminal-file-name">${icon(item.direction === 'upload' ? 'upload' : 'download')}<span>${t(item.direction === 'upload' ? '上传' : '下载')} ${escape(item.name)}</span></span><span class="terminal-file-meter">${escape(label)} · ${fileSize(item.bytes)} / ${item.total > 0 ? fileSize(item.total) : '—'}</span><progress max="100" ${percent === null ? '' : `value="${percent}"`} aria-label="${escape(item.name)}"></progress></div>`;
+  }).join('');
+  if (wasHidden !== element.hidden || count !== transfers.length) fitActiveTerminal();
+}
+function recordFileOperation(id, job) {
+  const firstUpdate = !fileOperations.has(job.jobId);
+  fileOperations.set(job.jobId, { ...job, sessionId: id, recordOrder: fileOperations.get(job.jobId)?.recordOrder ?? ++fileRecordSequence });
+  if (firstUpdate) {
+    fileView(id).transfersOpen = true;
+    if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+  }
+  const finished = [...fileOperations].filter(([, item]) => item.state !== 'running');
+  while (finished.length > 30) fileOperations.delete(finished.shift()[0]);
+  renderFileTransfers();
+}
+function archiveRecord(job) {
+  const label = t(job.operation === 'compress' ? '压缩' : '解压');
+  const stage = t(({ checking: '正在检查文件', compressing: '正在压缩', extracting: '正在解压', publishing: '正在保存结果' })[job.stage]);
+  const percent = job.stage === 'extracting' && job.total > 0 ? Math.min(100, Math.floor(job.bytes / job.total * 100)) : null;
+  const status = job.state === 'completed' ? t('已完成') : job.state === 'failed' ? t('失败') : stage;
+  const details = job.error ? t(job.error) : job.state === 'completed' ? job.target : `${job.completedFiles || 0}/${job.files || 0} ${t('个项目')} · ${fileSize(job.bytes)} / ${fileSize(job.total)}`;
+  return `<div class="file-transfer file-operation" data-operation="${job.operation}" data-state="${job.state}"><div class="file-transfer-details"><strong>${icon(job.operation === 'compress' ? 'archive' : 'package-open')}<span>${label} ${escape(job.name)}</span></strong><span>${escape(details)}${job.skipped ? ` · ${t('已跳过符号链接')} ${job.skipped}` : ''}</span>${job.state === 'running' ? `<progress max="100" ${percent === null ? '' : `value="${percent}"`} aria-label="${label}"></progress>` : ''}</div><span class="${job.state === 'failed' ? 'danger' : ''}">${status}</span></div>`;
+}
+function removalRecord(job) {
+  const label = job.state === 'completed' ? t('删除成功') : job.state === 'failed' ? t('删除未全部完成') : t(job.stage === 'checking' ? '正在检查待删除项目' : '正在删除');
+  return `<div class="file-transfer file-operation" data-operation="remove" data-state="${job.state}"><div class="file-transfer-details"><strong>${icon('trash-2')}<span>${t('删除')} ${escape(job.target)}</span></strong><span>${job.deleted} / ${job.total} ${t('个项目')}${job.failures?.length ? ` · ${escape(job.failures.map(t).join('\n'))}` : ''}</span>${job.state === 'running' ? `<progress max="${Math.max(1, job.total)}" ${job.stage === 'checking' ? '' : `value="${job.deleted}"`} aria-label="${t('删除进度')}"></progress>` : ''}</div><span class="${job.state === 'failed' ? 'danger' : ''}">${escape(label)}</span></div>`;
+}
+async function archiveFiles(operation, id, view) {
+  const selected = selectedFiles(view).map(({ entry }) => entry);
+  const directory = view.listing.path;
+  if (!selected.length) return;
+  await detectArchiveTools(id);
+  const requirement = t('仅使用服务器已有工具，不安装任何组件。不会覆盖同名文件，源文件保持不变。');
+  let options;
+  if (operation === 'compress') {
+    if (!view.archiveTools?.compress.length) throw new Error(t('服务器未检测到此格式所需的压缩工具，已停止操作；不会安装任何组件'));
+    const format = await modal({ title: t('选择压缩格式'), body: requirement, choices: [{ value: 'stop', label: t('取消') }, ...view.archiveTools.compress.map((value, index) => ({ value, label: `.${value}`, kind: index === 0 ? 'primary' : undefined }))] });
+    if (!['tar.gz', 'zip'].includes(format.action)) return;
+    const name = await modal({ title: t('压缩选中项目'), body: `${selected.map(entry => entry.name).join('\n')}\n${requirement}`, input: true, inputType: 'text', inputLabel: t('压缩包名称'), inputValue: `${selected.length === 1 ? selected[0].name : 'archive'}.${format.action}`, accept: t('压缩') });
+    if (!name.accepted) return;
+    options = { operation, directory, names: selected.map(entry => entry.name), format: format.action, name: name.value };
+  } else {
+    if (selected.length !== 1 || selected[0].type !== 'file') return;
+    const format = /\.tar\.gz$/i.test(selected[0].name) ? 'tar.gz' : selected[0].name.split('.').at(-1).toLowerCase();
+    if (!view.archiveTools?.extract.includes(format)) throw new Error(t('服务器未检测到此格式所需的压缩工具，已停止操作；不会安装任何组件'));
+    const choice = await modal({ title: t('选择解压位置'), body: `${selected[0].name}\n${requirement}\n${t('拒绝包含越界路径、符号链接和特殊文件的压缩包。')}`, choices: [{ value: 'stop', label: t('取消') }, { value: 'current', label: t('当前目录') }, { value: 'folder', label: t('新文件夹'), kind: 'primary' }] });
+    if (!['current', 'folder'].includes(choice.action)) return;
+    options = { operation, directory, source: selected[0].name, destination: choice.action };
+    if (choice.action === 'folder') {
+      const name = await modal({ title: t('解压到新文件夹'), body: requirement, input: true, inputType: 'text', inputLabel: t('文件夹名称'), inputValue: selected[0].name.replace(/\.(tar\.gz|tgz|tar|zip)$/i, '') || 'extracted', accept: t('解压') });
+      if (!name.accepted) return;
+      options.name = name.value;
+    }
+  }
+  const job = await call('sftpArchive', { id, ...options });
+  if (!view.archive || view.archive.jobId !== job.jobId) view.archive = job;
+  recordFileOperation(id, view.archive);
+  if (state.activeSession === id && state.view === 'sftp') updateFileSelection('remote');
+}
 function renderFileTransfers() {
+  renderTerminalTransfers();
   const element = $('#file-transfers'); if (!element) return;
-  const transfers = [...fileTransfers.values()].filter(item => item.sessionId === state.activeSession).reverse();
+  const transfers = [...fileTransfers.values(), ...fileOperations.values()].filter(item => item.sessionId === state.activeSession).sort((first, second) => second.recordOrder - first.recordOrder);
   const running = transfers.filter(item => ['running', 'queued'].includes(item.state)).length;
   const failed = transfers.filter(item => item.state === 'failed').length;
-  $('#transfer-summary').textContent = running ? h`${running} 个传输中` : failed ? h`${failed} 个失败 · ${transfers.length} 条记录` : transfers.length ? h`${transfers.length} 条记录` : t('尚无传输');
+  $('#transfer-summary').textContent = running ? h`${running} 个进行中` : failed ? h`${failed} 个失败 · ${transfers.length} 条记录` : transfers.length ? h`${transfers.length} 条记录` : t('尚无操作');
   element.innerHTML = transfers.length ? transfers.map(item => {
+    if (item.operation === 'remove') return removalRecord(item);
+    if (item.operation) return archiveRecord(item);
     const active = ['running', 'queued'].includes(item.state);
     const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : item.state === 'completed' ? 100 : 0;
     const label = { queued: t('等待中'), running: `${percent}%`, completed: t('已完成'), failed: t('失败'), canceled: t('已取消'), skipped: t('已跳过') }[item.state];
     return `<div class="file-transfer"><div class="file-transfer-details"><strong>${icon(item.direction === 'upload' ? 'upload' : 'download')}<span>${item.direction === 'upload' ? t('上传') : t('下载')} ${escape(item.name)}</span></strong><span>${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}${item.error ? ` · ${escape(item.error)}` : ''}</span>${active ? h`<progress value="${percent}" max="100" aria-label="${escape(item.name)} 的传输进度"></progress>` : ''}</div><span class="${item.state === 'failed' ? 'danger' : ''}">${label}</span>${active ? h`<button class="button" data-file-action="cancel" data-transfer="${item.transferId}">取消</button>` : ''}</div>`;
-  }).join('') : t('<p class="file-transfer-empty">本次会话还没有传输文件。</p>');
+  }).join('') : `<p class="file-transfer-empty">${t('本次会话还没有文件操作。')}</p>`;
 }
 async function handleFileAction(action, element) {
   if (action === 'hosts') return setView('hosts');
@@ -383,19 +475,16 @@ async function handleFileAction(action, element) {
     return call('sftpCancel', { id, transferId: element.dataset.transfer });
   }
   if (action === 'hidden') { view.showHidden = !view.showHidden; fileSelection(view).clear(); view.selectedPath = ''; renderSftp(); return; }
-  if (action === 'refresh') return loadFileDirectory(side, view.listing?.path);
+  if (action === 'refresh') { if (side === 'remote') detectArchiveTools(id, true); return loadFileDirectory(side, view.listing?.path); }
   if (!view.listing || view.loading) throw new Error(t('请先等待读取目录完成'));
   if (action === 'parent') return loadFileDirectory(side, view.listing.parent);
   if (action === 'transfer') return enqueueFileJobs(id, side, selectedFiles(view).map(item => item.entry.path), side === 'local' ? root.listing?.path : root.local.listing?.path);
+  if (['compress', 'extract'].includes(action) && side === 'remote') return archiveFiles(action, id, view);
   if (action === 'remove') {
+    if (view.removal?.state === 'running') throw new Error(t('当前会话正在删除项目，请等待完成'));
     const selected = selectedFiles(view);
     if (!selected.length || !(await modal({ title: t('删除选中项目？'), body: `${selected.length} ${t('个项目')}\n${selected.map(({ entry }) => entry.name).join('\n')}\n${t('将删除选中的文件和文件夹及其全部内容（包括隐藏文件），删除无法撤销，也不会放入回收站。')}\n${t('符号链接只删除链接本身，不删除链接指向的内容。')}`, accept: t('删除') })).accepted) return;
-    const failures = [];
-    for (const { entry } of selected) {
-      if (!state.status?.unlocked) { view.dirty = true; break; }
-      try { await call('sftpRemove', { id, path: entry.path }); fileSelection(view).delete(entry.path); } catch (error) { failures.push(`${entry.name}: ${error.message}`); }
-    }
-    if (state.status?.unlocked) { await loadFileDirectory(side, view.listing.path); if (failures.length) toast(failures.join(' · ')); }
+    await call('sftpRemove', { id, paths: selected.map(({ entry }) => entry.path) });
     return;
   }
   if (action === 'mkdir') {
@@ -532,10 +621,38 @@ document.addEventListener('pointercancel', releaseFilePointer);
 document.addEventListener('dragover', event => event.preventDefault());
 document.addEventListener('drop', event => event.preventDefault());
 window.ternest.subscribe(message => {
+  if (message.event === 'file-removal') {
+    const view = fileView(message.id);
+    view.removal = message;
+    if (view.listing) {
+      const removed = new Set(message.removedPaths);
+      const previous = view.listing.entries.length;
+      view.listing.entries = view.listing.entries.filter(entry => !removed.has(entry.path));
+      view.listing.total -= previous - view.listing.entries.length;
+      for (const path of removed) fileSelection(view).delete(path);
+    }
+    const active = state.status?.unlocked && state.view === 'sftp' && state.activeSession === message.id;
+    recordFileOperation(message.id, message);
+    if (active) { updateFileRows('remote'); updateFileSelection('remote'); }
+    if (message.state !== 'running') {
+      if (active) loadFileDirectory('remote', view.listing?.path, message.id);
+      else view.dirty = true;
+    }
+  }
+  if (message.event === 'archive') {
+    const view = fileView(message.id);
+    view.archive = message;
+    recordFileOperation(message.id, message);
+    if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === message.id) updateFileSelection('remote');
+    if (message.state !== 'running') {
+      if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === message.id) loadFileDirectory('remote', view.listing?.path, message.id);
+      else view.dirty = true;
+    }
+  }
   if (message.event === 'transfer') {
     if (message.state !== 'running') { activeFileJobs.delete(message.transferId); fileBatchTransfers.delete(message.transferId); }
     const firstUpdate = !fileTransfers.has(message.transferId);
-    fileTransfers.set(message.transferId, { ...message, sessionId: message.id });
+    fileTransfers.set(message.transferId, { ...message, sessionId: message.id, recordOrder: fileTransfers.get(message.transferId)?.recordOrder ?? ++fileRecordSequence });
     if (firstUpdate) {
       fileView(message.id).transfersOpen = true;
       if (state.view === 'sftp' && state.activeSession === message.id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
@@ -555,6 +672,7 @@ window.ternest.subscribe(message => {
   }
   if (message.event === 'disconnected') {
     for (let index = fileJobs.length - 1; index >= 0; index--) if (fileJobs[index].id === message.id) { const [job] = fileJobs.splice(index, 1); fileTransfers.set(job.jobId, { ...fileTransfers.get(job.jobId), state: 'failed', error: t('SSH 会话已断开') }); }
+    renderTerminalTransfers();
   }
   if (message.event === 'disconnected' && state.view === 'sftp') renderSftp();
   if (message.event === 'locked') { closeFileMenu(); fileDrag = null; filePointerActive = false; pendingFileRender = false; }

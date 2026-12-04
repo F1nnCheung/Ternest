@@ -18,7 +18,7 @@ async function main() {
   try {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root }, timeout: 60000 });
     const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error); return result.data;
@@ -40,7 +40,7 @@ async function main() {
         throw new Error(`${error.message}\n${JSON.stringify(detail)}`);
       }
     }
-    await call('create', { password: 'correct horse battery staple' }); await page.reload();
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' }); await page.reload();
     await page.locator('[data-view=vpn]').click();
     await expect(page.locator('.topbar')).toBeVisible();
     await expect(page.locator('#search')).toBeVisible();

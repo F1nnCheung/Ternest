@@ -1,9 +1,11 @@
 {
   "name": "ternest",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
-  "ternestFeatures": { "macVpnSystemHelper": false },
-  "description": "Local-first SSH client with encrypted folder sync",
+  "ternestFeatures": {
+    "macVpnSystemHelper": false
+  },
+  "description": "Local-first SSH client with encrypted resource backups",
   "author": "Ternest contributors",
   "repository": {
     "type": "git",
@@ -29,6 +31,9 @@
     "test:e2e": "node scripts/smoke.cjs",
     "test:ssh": "node scripts/ssh-security.cjs",
     "test:sftp": "node scripts/sftp-smoke.cjs",
+    "test:archives": "node scripts/archive-smoke.cjs",
+    "test:vault-security": "node scripts/vault-security-smoke.cjs",
+    "test:optional-features": "node scripts/optional-features-smoke.cjs",
     "test:ui": "node scripts/ui-review.cjs",
     "test:library": "node scripts/library-smoke.cjs",
     "test:local": "node scripts/local-smoke.cjs",
@@ -90,7 +95,12 @@
       "icon": "ui/assets/icon.icns",
       "identity": "-",
       "hardenedRuntime": true,
-      "extraFiles": [{ "from": ".tools/mac-vpn/${arch}/Ternest VPN.app", "to": "Library/LoginItems/Ternest VPN.app" }],
+      "extraFiles": [
+        {
+          "from": ".tools/mac-vpn/${arch}/Ternest VPN.app",
+          "to": "Library/LoginItems/Ternest VPN.app"
+        }
+      ],
       "category": "public.app-category.developer-tools",
       "target": [
         "dmg"
@@ -105,6 +115,7 @@
       "signExecutable": false
     },
     "nsis": {
+      "deleteAppDataOnUninstall": true,
       "artifactName": "Ternest-${version}-Windows-${arch}-Setup.${ext}",
       "installerIcon": "ui/assets/icon.ico",
       "uninstallerIcon": "ui/assets/icon.ico",

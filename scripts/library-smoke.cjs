@@ -23,7 +23,7 @@ async function main() {
   try {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root, ZDOTDIR: root }, timeout: 60000 });
     const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error);
@@ -33,7 +33,7 @@ async function main() {
       await app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => selected ? { canceled: false, filePaths: [selected] } : { canceled: true, filePaths: [] }; }, file);
     }
     async function checkOverflow() { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
-    await call('create', { password }); await page.reload();
+    await call('create', { password, question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer' }); await page.reload();
     await page.locator('[data-view=keys]').click();
     await expect(page.locator('#hosts-tab')).toHaveText('密钥');
     await expect(page.locator('.empty h2')).toHaveText('导入第一把 SSH 私钥');

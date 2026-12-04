@@ -40,6 +40,10 @@ jobs:
       - run: npm run test:e2e
       - run: npm run test:ssh
       - run: npm run test:sftp
+      - name: Check server archives using existing tools
+        if: runner.os == 'macOS'
+        run: npm run test:archives
+      - run: npm run test:optional-features
       - run: npm run test:ui
       - run: npm run test:workspace
       - run: npm run test:workbench

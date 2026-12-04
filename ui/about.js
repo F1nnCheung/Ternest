@@ -3,6 +3,7 @@ function renderAboutSettings() {
   panel.className = 'panel about-panel';
   panel.innerHTML = `<h2>${t('关于 Ternest')}</h2><div class="settings-row"><div><strong>Ternest</strong><span>${t('版本信息、使用文档与更新下载')}</span></div><button type="button" class="button" data-action="about">${t('关于与更新')}</button></div>`;
   $('#preferences-error').before(panel);
+  panel.insertAdjacentHTML('beforeend', `<div class="settings-row"><div><strong>${t('卸载与清理')}</strong><span>${t('清除本机资料，保留独立备份；macOS 拖到废纸篓不会清理配置')}</span></div><button type="button" class="button" data-action="uninstall-app">${t('卸载并清除本机资料')}</button></div>`);
 }
 
 let aboutSession;

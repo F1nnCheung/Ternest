@@ -12,7 +12,7 @@ async function main() {
   async function launch() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root, ZDOTDIR: root }, timeout: 60000 });
     page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     await app.evaluate(({ clipboard, shell }) => { global.testLocalClipboard = ''; global.testLocalBells = 0; clipboard.readText = () => global.testLocalClipboard; clipboard.writeText = text => { global.testLocalClipboard = text; }; shell.beep = () => { global.testLocalBells++; }; });
   }
   async function call(action, payload) {
@@ -24,7 +24,7 @@ async function main() {
   async function text() { return page.evaluate(() => { const terminal = state.sessions.get(state.activeSession).terminal; return Array.from({ length: terminal.buffer.active.length }, (_, index) => terminal.buffer.active.getLine(index)?.translateToString(true)).join('\n'); }); }
   async function type(command) { await page.locator('.xterm-helper-textarea').focus(); await page.keyboard.type(command); await page.keyboard.press('Enter'); }
   try {
-    await launch(); await call('create', { password }); await page.reload();
+    await launch(); await call('create', { password, question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer' }); await page.reload();
     await page.locator('#local-terminal-button').click();
     await expect(page.locator('.terminal-status')).toContainText('本机终端已启动');
     const firstId = await page.evaluate(() => state.activeSession);

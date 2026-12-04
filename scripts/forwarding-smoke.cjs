@@ -12,7 +12,7 @@ async function main() {
   const errors = [];
   const launch = async () => {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root }, timeout: 60000 });
-    const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message)); await page.waitForSelector('#unlock-form'); return page;
+    const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message)); await page.waitForSelector('#content > *'); return page;
   };
   try {
     let page = await launch();
@@ -20,7 +20,7 @@ async function main() {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error); return result.data;
     }
-    await call('create', { password: 'correct horse battery staple' });
+    await call('create', { question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer', password: 'correct horse battery staple' });
     await page.reload();
     await page.locator('[data-view=forwards]').click();
     await expect(page.locator('#forward-results .empty h2')).toHaveText('添加第一条转发规则');

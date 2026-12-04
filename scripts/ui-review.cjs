@@ -15,7 +15,7 @@ async function main() {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: root }, timeout: 60000 });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     await expect(page.locator('.brand-mark')).toHaveAttribute('src', 'assets/logo.svg');
     expect(await page.locator('.brand-mark').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
     async function capture(name) {
@@ -41,17 +41,18 @@ async function main() {
       try { await vault.unlock('correct horse battery staple'); return structuredClone(vault.find(id, 'host').value); }
       finally { vault.lock(); }
     }
-    await checkPasswordField(page, '#vault-password');
-    await checkPasswordField(page, '#confirm-password');
+    await page.locator('[data-view=sync]').click();
+    await page.locator('#workspace-lock-enabled').click();
+    await checkPasswordField(page, '#vault-security-newPassword');
+    await checkPasswordField(page, '#vault-security-confirmation');
     await capture('vault');
-    await expect(page.locator('#vault-password')).toHaveAttribute('minlength', '6');
-    await page.locator('#vault-password').fill('short');
-    expect(await page.locator('#vault-password').evaluate(element => element.validity.tooShort)).toBe(true);
-    await page.locator('#vault-password').fill('Ab3!x9');
-    expect(await page.locator('#vault-password').evaluate(element => element.checkValidity())).toBe(true);
-    await page.locator('#vault-password').fill('correct horse battery staple');
-    await page.locator('#confirm-password').fill('correct horse battery staple');
-    await page.locator('#unlock-form [type=submit]').click();
+    await expect(page.locator('#vault-security-newPassword')).toHaveAttribute('minlength', '6');
+    await page.locator('#vault-security-newPassword').fill('short');
+    expect(await page.locator('#vault-security-newPassword').evaluate(element => element.validity.tooShort)).toBe(true);
+    await page.locator('#vault-security-newPassword').fill('Ab3!x9');
+    expect(await page.locator('#vault-security-newPassword').evaluate(element => element.checkValidity())).toBe(true);
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await call('create', { password: 'correct horse battery staple', question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer' });
     const fixtures = [
       { name: '应用服务 · 生产', address: 'app-01.example.com', username: 'deploy', group: '生产环境', notes: '应用发布与服务管理\n变更前请确认备份', favorite: true },
       { name: '数据库 · 只读', address: 'db-01.example.com', username: 'analyst', group: '生产环境', notes: '只读数据查询', favorite: true },
@@ -257,7 +258,7 @@ async function main() {
     await expect(page.locator('.host-row')).toHaveCount(fixtures.length);
     await page.locator('[data-view="sync"]').click();
     await capture('sync');
-    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('open-sftp-menu').click());
+    await page.evaluate(() => setView('sftp'));
     await expect(page.locator('.empty')).toContainText('先连接一台服务器');
     await capture('sftp-empty');
     if (errors.length) throw new Error(`Renderer errors: ${errors.join('; ')}`);

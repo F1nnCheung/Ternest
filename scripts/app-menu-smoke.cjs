@@ -10,16 +10,19 @@ async function main() {
     app = await electron.launch({executablePath:process.env.TERNEST_TEST_EXECUTABLE || undefined,args:process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${root}`] : [path.join(__dirname,'electron-test.cjs')],env:{...process.env,TERNEST_TEST_PROFILE:root},timeout:60000});
     const page = await app.firstWindow();
     const errors=[]; page.on('pageerror',error=>errors.push(error.message));
-    await page.waitForSelector('#unlock-form');
+    await page.waitForSelector('#content > *');
     await app.evaluate(({shell}) => { global.ternestOpenedLinks=[]; shell.openExternal=async url=>{global.ternestOpenedLinks.push(url);}; });
     async function menu(id) { await app.evaluate(({Menu},id)=>Menu.getApplicationMenu().getMenuItemById(id).click(),id); }
     async function call(action,payload) {
       const result=await page.evaluate(({action,payload})=>window.ternest.call(action,payload),{action,payload});
       if(!result.ok)throw new Error(result.error); return result.data;
     }
+    await call('create', { password: 'menu fixture password', question: '我第一所学校的名称是什么？', answer: 'isolated-test-answer' });
+    await call('lock');
+    await expect(page.locator('#unlock-form')).toBeVisible();
     await menu('about-ternest');
     await expect(page.locator('.about-dialog')).toBeVisible();
-    await expect(page.locator('.about-heading p')).toContainText('v1.0.1');
+    await expect(page.locator('.about-heading p')).toContainText(`v${require('../package.json').version}`);
     await page.locator('[data-product-link=documentation]').click();
     await expect.poll(()=>app.evaluate(()=>global.ternestOpenedLinks.at(-1))).toBe('https://f1nncheung.github.io/Ternest/help/');
     await page.keyboard.press('Escape');
@@ -27,7 +30,6 @@ async function main() {
     await menu('new-host');
     await expect(page.locator('#host-form')).toHaveCount(0);
     await page.locator('#vault-password').fill('menu fixture password');
-    await page.locator('#confirm-password').fill('menu fixture password');
     await page.locator('#unlock-form [type=submit]').click();
     await expect(page.locator('#host-form')).toBeVisible();
     for(const [id,selector] of [['new-forward','#forward-form'],['new-vpn-manual','#vpn-form'],['new-key','#key-form'],['new-snippet','#snippet-form'],['new-host','#host-form']]) {

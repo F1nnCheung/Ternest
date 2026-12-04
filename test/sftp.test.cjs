@@ -224,6 +224,72 @@ test('recursive removal stops if a parent directory becomes a symbolic link', { 
   assert.equal(await fs.readFile(path.join(server.home, 'saved', 'keep.txt'), 'utf8'), 'original');
 });
 
+test('background removal reports progress, permits listing and rejects duplicate jobs', { timeout: 20000 }, async context => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const { server, files, updates } = await setup(context, { beforeRemove: async remote => { if (remote.endsWith('/held.txt')) await gate; } });
+  context.after(() => release());
+  await fs.mkdir(path.join(server.home, 'delete-tree'));
+  await fs.writeFile(path.join(server.home, 'delete-tree', 'held.txt'), 'content');
+  const job = files.startRemove(['/home/delete-tree']);
+  const done = files.removal.done;
+  assert.equal(typeof job.jobId, 'string');
+  assert.throws(() => files.startRemove(['/home/delete-tree']), /正在删除/);
+  assert.ok(updates.some(update => update.operation === 'remove' && update.stage === 'checking'));
+  assert.ok((await files.list('/home')).entries.some(entry => entry.name === 'delete-tree'));
+  release(); await done;
+  assert.equal(files.removal, null);
+  const result = updates.filter(update => update.jobId === job.jobId).at(-1);
+  assert.equal(result.state, 'completed');
+  assert.equal(result.deleted, 2);
+  assert.deepEqual(result.removedPaths, ['/home/delete-tree']);
+  assert.deepEqual((await files.list('/home')).entries, []);
+});
+
+test('background removal reports partial failures and continues selected sibling targets', { timeout: 20000 }, async context => {
+  const { server, files, updates } = await setup(context, { beforeRemove: remote => {
+    if (remote.endsWith('/blocked.txt')) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+  } });
+  await fs.writeFile(path.join(server.home, 'blocked.txt'), 'keep');
+  await fs.writeFile(path.join(server.home, 'success.txt'), 'delete');
+  const job = files.startRemove([path.posix.join('/home', 'blocked.txt'), '/home/success.txt']);
+  await files.removal.done;
+  const result = updates.filter(update => update.jobId === job.jobId).at(-1);
+  assert.equal(result.state, 'failed');
+  assert.deepEqual(result.removedPaths, ['/home/success.txt']);
+  assert.match(result.failures[0], /没有删除权限/);
+  assert.equal(await fs.readFile(path.join(server.home, 'blocked.txt'), 'utf8'), 'keep');
+});
+
+test('directory reads time out and allow a retry without accepting the late result', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const files = new SftpFiles({}, () => {});
+  let reply;
+  files.channel = { realpath(_target, callback) { callback(null, '/home'); }, readdir(_target, callback) { reply = callback; } };
+  const pending = files.list('/home');
+  const rejected = assert.rejects(pending, /响应超时/);
+  while (!reply) await Promise.resolve();
+  context.mock.timers.tick(30001);
+  await rejected;
+  reply(null, []);
+  files.channel.readdir = (_target, callback) => callback(null, []);
+  assert.deepEqual((await files.list('/home')).entries, []);
+});
+
+test('SFTP channel opening times out and closes a channel received after timeout', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let reply;
+  const files = new SftpFiles({ sftp(callback) { reply = callback; } }, () => {});
+  const pending = assert.rejects(files.open(), /响应超时/);
+  context.mock.timers.tick(30001);
+  await pending;
+  let closed = false;
+  reply(null, { end() { closed = true; } });
+  assert.equal(closed, true);
+  assert.equal(files.channel, null);
+  assert.equal(files.opening, null);
+});
+
 test('SFTP streams binary uploads and downloads without changing existing targets', { timeout: 30000 }, async context => {
   const { server, files, local, completed } = await setup(context);
   const bytes = crypto.randomBytes(256 * 1024 + 97);
@@ -354,4 +420,60 @@ test('download filenames reject traversal, Windows device names and unportable s
   const { portableFilename } = require('../lib/sftp.cjs');
   for (const name of ['../outside', 'a\\b', 'NUL.txt', 'CON', 'file.', 'bad:name', '..']) assert.throws(() => portableFilename(name));
   assert.equal(portableFilename('中文.txt'), '中文.txt');
+});
+
+test('uploads pipeline bounded write requests and preserve content under out-of-order acknowledgements', { timeout: 20000 }, async context => {
+  let active = 0; let peak = 0; let writes = 0;
+  const { server, local, files, completed } = await setup(context, { beforeWrite: async () => {
+    active++; writes++; peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, writes % 2 ? 16 : 4)); active--;
+  } });
+  const source = path.join(local, 'pipelined.bin'); const bytes = crypto.randomBytes(2 * 1024 * 1024 + 17);
+  await fs.writeFile(source, bytes);
+  const uploaded = await completed(await files.upload(source, '/home'));
+  assert.equal(uploaded.state, 'completed', uploaded.error);
+  assert.equal(uploaded.bytes, bytes.length);
+  assert.ok(peak > 1 && peak <= 8, `write concurrency: ${peak}`);
+  assert.deepEqual(await fs.readFile(path.join(server.home, 'pipelined.bin')), bytes);
+});
+
+test('folder upload transfers multiple files concurrently with bounded request and file counts', { timeout: 20000 }, async context => {
+  let active = 0; let peak = 0;
+  const { server, local, files, completed } = await setup(context, { beforeWrite: async () => {
+    active++; peak = Math.max(peak, active); await new Promise(resolve => setTimeout(resolve, 15)); active--;
+  } });
+  const source = path.join(local, 'small-files'); await fs.mkdir(source);
+  for (let index = 0; index < 12; index++) await fs.writeFile(path.join(source, `${index}.txt`), `contents-${index}`);
+  const uploaded = await completed(await files.upload(source, '/home'));
+  assert.equal(uploaded.state, 'completed', uploaded.error); assert.equal(uploaded.completedFiles, 12);
+  assert.ok(peak > 1 && peak <= 3, `file concurrency: ${peak}`);
+  for (let index = 0; index < 12; index++) assert.equal(await fs.readFile(path.join(server.home, 'small-files', `${index}.txt`), 'utf8'), `contents-${index}`);
+});
+
+test('parallel upload errors drain pending writes before removing temporary files', { timeout: 20000 }, async context => {
+  let writes = 0; let active = 0;
+  const { server, local, files, completed } = await setup(context, { beforeWrite: async () => {
+    const sequence = ++writes; active++;
+    try { await new Promise(resolve => setTimeout(resolve, 10)); if (sequence === 3) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' }); }
+    finally { active--; }
+  } });
+  const source = path.join(local, 'failed.bin'); await fs.writeFile(source, Buffer.alloc(1024 * 1024));
+  const result = await completed(await files.upload(source, '/home'));
+  assert.equal(result.state, 'failed'); assert.equal(active, 0);
+  assert.deepEqual(await fs.readdir(server.home), []);
+});
+
+test('folder removal uses directory entry metadata and bounded parallel deletion with request latency', { timeout: 20000 }, async context => {
+  let active = 0; let peak = 0; let stats = 0;
+  const { server, files } = await setup(context, { beforeRequest: async event => {
+    if (event === 'LSTAT') stats++;
+    if (event !== 'REMOVE') return;
+    active++; peak = Math.max(peak, active); await new Promise(resolve => setTimeout(resolve, 15)); active--;
+  } });
+  await fs.mkdir(path.join(server.home, 'many'));
+  for (let index = 0; index < 32; index++) await fs.writeFile(path.join(server.home, 'many', `${index}.txt`), 'test');
+  await files.remove('/home/many');
+  assert.ok(peak > 1 && peak <= 8, `delete concurrency: ${peak}`);
+  assert.equal(stats, 35);
+  await assert.rejects(fs.access(path.join(server.home, 'many')));
 });

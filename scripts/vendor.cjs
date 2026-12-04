@@ -21,6 +21,7 @@ for (const [source, target] of [
 const { icons } = require('lucide');
 const names = ['Terminal', 'Server', 'Star', 'Folder', 'FolderOpen', 'FolderUp', 'ExternalLink', 'KeyRound', 'SquareTerminal', 'ShieldCheck', 'Settings2', 'Search', 'Plus', 'LockKeyhole', 'Network', 'X', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Upload', 'Download', 'RefreshCw', 'FolderPlus', 'Pencil', 'Trash2', 'File', 'FileSymlink', 'ChevronUp', 'ArrowLeft', 'HardDrive', 'Check', 'CircleAlert', 'PanelLeftClose', 'PanelLeftOpen', 'Eye', 'EyeOff'];
 const escapeAttribute = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+names.push('Archive', 'PackageOpen');
 const svgIcons = {};
 for (const name of names) {
   const nodes = icons[name];
