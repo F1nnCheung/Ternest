@@ -116,7 +116,7 @@ test('replacement downloads preserve originals on cancellation and refuse a chan
   assert.equal((await fs.readdir(local)).some(name => name.startsWith('.ternest-')), false);
 });
 
-test('SFTP lists Unicode files, navigates directories, renames and removes only empty folders', { timeout: 20000 }, async context => {
+test('SFTP lists Unicode files, navigates directories, renames and recursively removes folders', { timeout: 20000 }, async context => {
   const { server, files } = await setup(context);
   await fs.writeFile(path.join(server.home, '中文 & file.txt'), '测试内容');
   await files.mkdir('/home', '子目录');
@@ -127,13 +127,101 @@ test('SFTP lists Unicode files, navigates directories, renames and removes only 
   assert.equal(listing.entries[1].size, Buffer.byteLength('测试内容'));
   await files.rename(path.posix.join('/home', '中文 & file.txt'), 'renamed.txt');
   await fs.writeFile(path.join(server.home, '子目录', 'child.txt'), 'child');
-  await assert.rejects(() => files.remove(path.posix.join('/home', '子目录')));
-  await files.remove(path.posix.join('/home', '子目录', 'child.txt'));
+  await fs.mkdir(path.join(server.home, '子目录', '嵌套', 'empty'), { recursive: true });
+  await fs.writeFile(path.join(server.home, '子目录', '嵌套', '.hidden'), 'hidden');
   await files.remove(path.posix.join('/home', '子目录'));
   await files.remove(path.posix.join('/home', 'renamed.txt'));
   assert.equal((await files.list('/home')).entries.length, 0);
   assert.throws(() => filename('../escape'), /文件名/);
   await assert.rejects(() => files.mkdir('/home', '../escape'), /文件名/);
+});
+
+test('recursive removal unlinks symbolic links without touching their targets', { timeout: 20000, skip: process.platform === 'win32' }, async context => {
+  const { server, files } = await setup(context);
+  await fs.mkdir(path.join(server.home, 'outside'));
+  await fs.writeFile(path.join(server.home, 'outside', 'keep.txt'), 'keep');
+  await fs.mkdir(path.join(server.home, 'remove-tree'));
+  await fs.symlink(path.join(server.home, 'outside'), path.join(server.home, 'remove-tree', 'external'));
+  await fs.symlink(path.join(server.home, 'remove-tree'), path.join(server.home, 'remove-tree', 'cycle'));
+  await fs.symlink(path.join(server.home, 'missing'), path.join(server.home, 'remove-tree', 'broken'));
+  await fs.symlink(path.join(server.home, 'outside'), path.join(server.home, 'single-link'));
+  await files.remove(path.posix.join('/home', 'remove-tree'));
+  await files.remove(path.posix.join('/home', 'single-link'));
+  assert.equal(await fs.readFile(path.join(server.home, 'outside', 'keep.txt'), 'utf8'), 'keep');
+  assert.deepEqual(await fs.readdir(server.home), ['outside']);
+});
+
+test('recursive removal rejects root aliases and stops before deleting unreadable trees', { timeout: 20000 }, async context => {
+  const { server, files } = await setup(context, { beforeList: remote => {
+    if (remote.endsWith('/blocked')) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+  } });
+  await fs.mkdir(path.join(server.home, 'tree', 'blocked'), { recursive: true });
+  await fs.writeFile(path.join(server.home, 'tree', 'keep.txt'), 'keep');
+  for (const target of ['/', '//', '/home/..', '.', './', '..', '/home/.']) await assert.rejects(files.remove(target), /不能删除根目录或当前目录/);
+  await assert.rejects(files.remove(path.posix.join('/home', 'tree')), error => {
+    assert.match(error.message, /\/home\/tree\/blocked/);
+    assert.match(error.message, /没有删除权限/);
+    return true;
+  });
+  assert.equal(await fs.readFile(path.join(server.home, 'tree', 'keep.txt'), 'utf8'), 'keep');
+  assert.equal((await fs.stat(path.join(server.home, 'tree', 'blocked'))).isDirectory(), true);
+});
+
+test('recursive removal reports partial deletion and a retry removes the remaining tree', { timeout: 20000 }, async context => {
+  let denied = true;
+  const { server, files } = await setup(context, { beforeRemove: remote => {
+    if (denied && remote.endsWith('/a-blocked')) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+  } });
+  await fs.mkdir(path.join(server.home, 'tree'));
+  await fs.writeFile(path.join(server.home, 'tree', 'a-blocked'), 'keep');
+  await fs.writeFile(path.join(server.home, 'tree', 'z-removed'), 'remove');
+  await assert.rejects(files.remove(path.posix.join('/home', 'tree')), error => {
+    assert.match(error.message, /\/home\/tree\/a-blocked/);
+    assert.match(error.message, /没有删除权限/);
+    assert.match(error.message, /删除未全部完成/);
+    return true;
+  });
+  assert.deepEqual(await fs.readdir(path.join(server.home, 'tree')), ['a-blocked']);
+  denied = false;
+  await files.remove(path.posix.join('/home', 'tree'));
+  assert.deepEqual(await fs.readdir(server.home), []);
+});
+
+test('recursive removal reports generic server failures with an actionable path', { timeout: 20000 }, async context => {
+  const { server, files } = await setup(context, { beforeRemove: () => { throw new Error('Failure'); } });
+  await fs.mkdir(path.join(server.home, 'busy'));
+  await assert.rejects(files.remove(path.posix.join('/home', 'busy')), error => {
+    assert.match(error.message, /\/home\/busy/);
+    assert.match(error.message, /服务器拒绝删除/);
+    assert.doesNotMatch(error.message, /删除未全部完成/);
+    return true;
+  });
+});
+
+test('recursive removal preflights deep trees before deleting any content', { timeout: 20000 }, async context => {
+  const { server, files } = await setup(context);
+  await fs.mkdir(path.join(server.home, 'deep', ...Array(65).fill('sub')), { recursive: true });
+  await fs.writeFile(path.join(server.home, 'deep', 'keep.txt'), 'keep');
+  await assert.rejects(files.remove(path.posix.join('/home', 'deep')), /文件夹层级或项目数量超出限制/);
+  assert.equal(await fs.readFile(path.join(server.home, 'deep', 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('recursive removal stops if a parent directory becomes a symbolic link', { timeout: 20000, skip: process.platform === 'win32' }, async context => {
+  let serverHome;
+  const { server, files } = await setup(context, { beforeRemove: async remote => {
+    if (!remote.endsWith('/z-trigger')) return;
+    await fs.rename(path.join(serverHome, 'tree', 'a-child'), path.join(serverHome, 'saved'));
+    await fs.symlink(path.join(serverHome, 'outside'), path.join(serverHome, 'tree', 'a-child'));
+  } });
+  serverHome = server.home;
+  await fs.mkdir(path.join(server.home, 'tree', 'a-child'), { recursive: true });
+  await fs.writeFile(path.join(server.home, 'tree', 'a-child', 'keep.txt'), 'original');
+  await fs.writeFile(path.join(server.home, 'tree', 'z-trigger'), 'trigger');
+  await fs.mkdir(path.join(server.home, 'outside'));
+  await fs.writeFile(path.join(server.home, 'outside', 'keep.txt'), 'outside');
+  await assert.rejects(files.remove(path.posix.join('/home', 'tree')), /远程文件类型或路径已变化/);
+  assert.equal(await fs.readFile(path.join(server.home, 'outside', 'keep.txt'), 'utf8'), 'outside');
+  assert.equal(await fs.readFile(path.join(server.home, 'saved', 'keep.txt'), 'utf8'), 'original');
 });
 
 test('SFTP streams binary uploads and downloads without changing existing targets', { timeout: 30000 }, async context => {

@@ -84,6 +84,17 @@ async function main() {
     await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
     await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
     await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'renamed.bin' })).toHaveCount(0);
+    await fs.mkdir(path.join(server.home, 'documents', 'nested', 'empty'), { recursive: true });
+    await fs.writeFile(path.join(server.home, 'documents', 'nested', '.hidden'), 'hidden');
+    await page.locator('[data-pane=remote] .file-name').filter({ hasText: 'documents' }).click();
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('dialog')).toContainText('全部内容（包括隐藏文件）');
+    await page.locator('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    expect(await fs.readFile(path.join(server.home, 'documents', 'nested', '.hidden'), 'utf8')).toBe('hidden');
+    await page.locator('[data-pane=remote]').getByRole('button', { name: '删除', exact: true }).click();
+    await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('[data-pane=remote] .file-name').filter({ hasText: 'documents' })).toHaveCount(0);
+    await expect.poll(() => fs.access(path.join(server.home, 'documents')).then(() => false, () => true)).toBe(true);
     await page.locator('#file-path').fill('/missing');
     await page.getByRole('button', { name: '前往', exact: true }).click();
     await expect(page.locator('.file-error')).toContainText('无法读取目录');
@@ -91,7 +102,7 @@ async function main() {
     await page.locator('#lock-button').click();
     await expect(page.locator('#unlock-form')).toBeVisible();
     if (errors.length) throw new Error(errors.join('; '));
-    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload dialog and skip', 'delete confirmation', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['reuse verified SSH session', 'remote directory browsing', 'mkdir and parent navigation', 'Unicode binary upload', 'rename', 'binary download', 'same-name upload dialog and skip', 'delete confirmation and cancel preserves files', 'recursive deletion includes nested and hidden files', 'invalid path error', 'lock hides SFTP workspace'] }, null, 2));
   } finally {
     if (app) await app.close();
     await server.close();

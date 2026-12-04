@@ -389,7 +389,7 @@ async function handleFileAction(action, element) {
   if (action === 'transfer') return enqueueFileJobs(id, side, selectedFiles(view).map(item => item.entry.path), side === 'local' ? root.listing?.path : root.local.listing?.path);
   if (action === 'remove') {
     const selected = selectedFiles(view);
-    if (!selected.length || !(await modal({ title: t('删除选中项目？'), body: `${selected.length} ${t('个项目')}\n${t('仅删除文件和空文件夹，删除无法撤销。')}`, accept: t('删除') })).accepted) return;
+    if (!selected.length || !(await modal({ title: t('删除选中项目？'), body: `${selected.length} ${t('个项目')}\n${selected.map(({ entry }) => entry.name).join('\n')}\n${t('将删除选中的文件和文件夹及其全部内容（包括隐藏文件），删除无法撤销，也不会放入回收站。')}\n${t('符号链接只删除链接本身，不删除链接指向的内容。')}`, accept: t('删除') })).accepted) return;
     const failures = [];
     for (const { entry } of selected) {
       if (!state.status?.unlocked) { view.dirty = true; break; }

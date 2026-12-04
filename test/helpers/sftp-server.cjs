@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, interactiveShell } = {}) {
+async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, beforeRemove, interactiveShell } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-server-')));
   const home = path.join(root, 'home');
   await fs.mkdir(home);
@@ -103,8 +103,8 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeList, interac
           handles.delete(buffer.readUInt32BE()); stream.status(requestId, status.OK);
         });
         operation('MKDIR', async (requestId, remote, attrs) => { await fs.mkdir(local(remote), { mode: attrs.mode || 0o755 }); stream.status(requestId, status.OK); });
-        operation('RMDIR', async (requestId, remote) => { await fs.rmdir(local(remote)); stream.status(requestId, status.OK); });
-        operation('REMOVE', async (requestId, remote) => { await fs.unlink(local(remote)); stream.status(requestId, status.OK); });
+        operation('RMDIR', async (requestId, remote) => { if (beforeRemove) await beforeRemove(remote, 'rmdir'); await fs.rmdir(local(remote)); stream.status(requestId, status.OK); });
+        operation('REMOVE', async (requestId, remote) => { if (beforeRemove) await beforeRemove(remote, 'unlink'); await fs.unlink(local(remote)); stream.status(requestId, status.OK); });
         operation('RENAME', async (requestId, source, target) => { await fs.rename(local(source), local(target)); stream.status(requestId, status.OK); });
         stream.on('error', () => {});
         stream.on('close', () => { for (const value of handles.values()) if (value.file) { openHandles.delete(value.file); value.file.close().catch(() => {}); } handles.clear(); });

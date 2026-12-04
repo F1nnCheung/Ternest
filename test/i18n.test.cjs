@@ -37,4 +37,5 @@ test('localized templates translate only developer text and preserve interpolate
   assert.equal(app.h`${5} 个项目`, '5 items');
   assert.equal(app.h`关闭 ${'所有主机'} 页签`, 'Close 所有主机 tab');
   assert.equal(app.t('Unknown server error'), 'Unknown server error');
+  assert.equal(app.t('无法删除远程项目\n/home/dist\n没有删除权限，请检查当前账号对目录及其内容的访问权限'), 'Cannot delete remote item\n/home/dist\nPermission denied. Check the current account’s access to the directory and its contents.');
 });
