@@ -240,6 +240,13 @@ h1 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; order: 2; 
 .field.full { grid-column: 1 / -1; }
 .field label { font-size: 12px; color: var(--secondary); }
 .field input, .field select, .field textarea { width: 100%; font-size: 13px; }
+.host-group-input { position: relative; min-width: 0; anchor-name: --host-group-input; }
+.host-group-input:has(.host-group-toggle) input { padding-right: 40px; }
+.host-group-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
+.host-group-toggle:hover { color: var(--ink); background: var(--hover); }
+.host-group-options { position: absolute; position-anchor: --host-group-input; inset: auto; top: calc(anchor(bottom) + 4px); left: anchor(left); width: anchor-size(width); position-try-fallbacks: flip-block; max-height: min(220px, 40vh); margin: 0; padding: 4px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.host-group-options button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+.host-group-options button:hover, .host-group-options button:focus-visible { background: var(--hover); }
 .password-input { position: relative; min-width: 0; }
 .password-input input { padding-right: 44px; }
 .password-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
@@ -388,16 +395,21 @@ kbd { font-size: 11px; border: 1px solid currentColor; border-radius: 4px; paddi
 .file-transfer-panel[open] .chevron { transform: rotate(0deg); }
 #transfer-summary { color: var(--muted); }
 #file-transfers { overflow-y: auto; max-height: 164px; }
-.file-transfer { display: flex; align-items: flex-start; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 20px; }
-.file-transfer-details { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
-.file-transfer-details strong { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
-.file-transfer-details strong > span { min-width: 0; }
-.file-transfer-details span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.file-transfer-details progress { grid-column: 1 / -1; width: 100%; height: 4px; accent-color: var(--blue); border: none; }
-.file-operation .file-transfer-details { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.file-operation .file-transfer-details > span { white-space: pre-wrap; padding-left: 26px; }
-.file-transfer > span { flex-shrink: 0; white-space: nowrap; }
-.file-operation[data-state=failed] .file-transfer-details > span { color: var(--danger); }
+.file-transfer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 37%) 15em; grid-template-rows: minmax(26px, auto); align-items: center; gap: 6px 16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 20px; }
+.file-activity-name { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-weight: 500; }
+.file-activity-name > .icon { margin-top: 1px; }
+.file-activity-name > span, .file-activity-details { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-activity-details { color: var(--muted); }
+.file-activity-status { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; text-align: right; }
+.file-activity-status .button { height: 26px; padding: 0 8px; font-size: inherit; }
+.file-activity-error { grid-column: 1 / -1; margin-left: 26px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-transfer > progress { grid-column: 1 / -1; display: block; width: 100%; height: 4px; accent-color: var(--blue); border: none; }
+@media (max-width: 620px) {
+  .file-transfer { grid-template-columns: minmax(0, 1fr) minmax(0, 13em); column-gap: 12px; padding-inline: 12px; }
+  .file-activity-status { grid-column: 2; grid-row: 1; }
+  .file-activity-details { grid-column: 1 / -1; margin-left: 26px; }
+  .file-activity-details:empty { display: none; }
+}
 .file-transfer-empty { padding: 16px; margin: 0; font-size: 12px; color: var(--muted); }
 .file-workspace > .list-footnote { font-size: 12px; line-height: 20px; margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--page); flex-shrink: 0; }
 #toast { position: fixed; bottom: 44px; left: calc(50% + 124px); transform: translate(-50%, 4px); max-width: min(640px, calc(100% - 48px)); white-space: pre-wrap; overflow-wrap: anywhere; opacity: 0; pointer-events: none; z-index: 50; padding: 12px 16px; border: 1px solid #434a56; border-radius: 8px; background: #282e37; color: #f3f5f8; font-size: 13px; box-shadow: 0 4px 16px #00000012; transition: opacity 160ms var(--ease), transform 160ms var(--ease); }

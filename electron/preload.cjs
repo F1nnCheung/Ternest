@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('ternest', {
     if (['chooseBackupDirectory', 'backupNow', 'chooseRestoreBackup'].includes(action)) return ipcRenderer.invoke('ternest:action', action, payload);
     if (['chooseSync', 'sync'].includes(action)) return Promise.reject(new Error('操作不支持'));
     if (action === 'changeDataPassword') return ipcRenderer.invoke('ternest:action', action, payload);
-    if (action === 'sftpArchiveTools') return ipcRenderer.invoke('ternest:action', action, payload);
+    if (['sftpArchiveTools', 'sftpArchiveCancel'].includes(action)) return ipcRenderer.invoke('ternest:action', action, payload);
     if (['appInfo', 'checkUpdates', 'openProductLink', 'openUpdateDownload', 'openUpdateRelease', 'sftpArchive', 'recoveryInfo', 'verifyRecovery', 'cancelRecovery', 'completeRecovery', 'recoverPassword', 'changePassword', 'setRecovery'].includes(action)) return ipcRenderer.invoke('ternest:action', action, payload);
     if (action === 'vpnAuthorize') return ipcRenderer.invoke('ternest:action', action, payload);
     if (!['localClipboardRead', 'localClipboardWrite', 'localTerminalBell', 'vpnStatus', 'vpnRuntimeHelp', 'vpnImport', 'vpnSave', 'vpnCancelImport', 'vpnConnect', 'vpnDisconnect', 'shellDirectory', 'shellChangeDirectory', 'preferences', 'appearance', 'localMkdir', 'forwardList', 'forwardStart', 'forwardStop'].includes(action) && !allowed.has(action)) return Promise.reject(new Error('操作不支持'));

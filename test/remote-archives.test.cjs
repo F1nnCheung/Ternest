@@ -4,9 +4,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
 const { Client } = require('ssh2');
 const { RemoteArchives, archiveOptions } = require('../lib/remote-archives.cjs');
-const { capabilities, probe, zipEntries, tarEntries } = require('../lib/archive-tools.cjs');
+const { capabilities, probe, zipEntries, tarEntries, quote } = require('../lib/archive-tools.cjs');
 const { startSftpServer } = require('./helpers/sftp-server.cjs');
 
 test('archive parameters reject shell and path traversal without constructing commands from names', () => {
@@ -60,8 +61,39 @@ async function setup(context, tools) {
   const archives = new RemoteArchives(client, update => { updates.push(update); if (update.state !== 'running') complete(update); });
   context.after(async () => { archives.close(); client.destroy(); await server.close(); if (execPath) await fs.rm(execPath, { recursive: true, force: true }); });
   const run = options => new Promise(resolve => { complete = resolve; archives.start({ directory: server.home, ...options }); });
-  return { server, run, updates, archives };
+  return { server, run, updates, archives, execPath };
 }
+
+test('canceling extraction terminates the running tool, cleans its staging directory and allows a retry', { skip: process.platform === 'win32', timeout: 15000 }, async context => {
+  const { server, run, updates, archives, execPath } = await setup(context, ['uname', 'unzip', 'ln']);
+  const wrapper = path.join(execPath, 'unzip');
+  const realUnzip = await fs.readlink(wrapper);
+  await fs.unlink(wrapper);
+  await fs.writeFile(wrapper, `#!/bin/sh\nif [ "$1" = -p ]; then printf '%s' "$$" > extracting.pid; exec /bin/sleep 30; fi\nexec ${quote(realUnzip)} "$@"\n`, { mode: 0o700 });
+  await fs.writeFile(path.join(server.home, 'input.txt'), 'archive contents');
+  execFileSync('zip', ['-q', 'input.zip', 'input.txt'], { cwd: server.home });
+  const options = { operation: 'extract', source: 'input.zip', destination: 'folder', name: 'out' };
+  const pending = run(options);
+  let pid;
+  for (let attempt = 0; !pid && attempt < 150; attempt++) {
+    pid = Number(await fs.readFile(path.join(server.home, 'extracting.pid'), 'utf8').catch(() => ''));
+    if (!pid) await delay(20);
+  }
+  assert.ok(pid, 'the remote tool started extracting');
+  const jobId = updates.at(-1).jobId;
+  assert.deepEqual(archives.cancel('stale-job-id'), { canceled: false });
+  assert.deepEqual(archives.cancel(jobId), { canceled: true });
+  assert.equal(updates.at(-1).stage, 'canceling');
+  assert.equal((await pending).state, 'canceled');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.deepEqual((await fs.readdir(server.home)).sort(), ['extracting.pid', 'input.txt', 'input.zip']);
+
+  await fs.unlink(wrapper);
+  await fs.symlink(realUnzip, wrapper);
+  const result = await run(options);
+  assert.equal(result.state, 'completed', result.error);
+  assert.equal(await fs.readFile(path.join(server.home, 'out', 'input.txt'), 'utf8'), 'archive contents');
+});
 
 for (const format of ['zip', 'tar.gz']) test(`real SSH ${format} round trip preserves Unicode and hidden files without following links`, { skip: process.platform === 'win32', timeout: 30000 }, async context => {
   const { server, run, updates, archives } = await setup(context, ['uname', 'tar', 'gzip', 'zip', 'unzip', 'ln']);

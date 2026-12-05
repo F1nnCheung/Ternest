@@ -12,7 +12,18 @@ async function main() {
   let releaseWrites;
   let holdExtraction;
   let releaseExtraction;
-  const server = await startSftpServer({ execCommands: true, beforeRead: async () => { if (holdReads) await holdReads; }, beforeWrite: async () => { if (holdWrites) await holdWrites; }, beforeRequest: async (method, args) => { if (holdExtraction && method === 'LSTAT' && String(args[0]).includes('.ternest-archive-') && String(args[0]).endsWith('/.hidden')) await holdExtraction; } });
+  let holdSaving;
+  let releaseSaving;
+  let holdCleanup;
+  let releaseCleanup;
+  const server = await startSftpServer({ execCommands: true, beforeRead: async () => { if (holdReads) await holdReads; }, beforeWrite: async () => { if (holdWrites) await holdWrites; }, beforeRequest: async (method, args) => {
+    const target = String(args[0]);
+    if (target.includes('.ternest-archive-') && target.endsWith('/.hidden')) {
+      if (method === 'LSTAT' && holdExtraction) await holdExtraction;
+      if (method === 'REMOVE' && holdCleanup) await holdCleanup;
+    }
+    if (method === 'LSTAT' && holdSaving && target.endsWith('/取消解压/资料/.hidden')) await holdSaving;
+  } });
   await fs.mkdir(path.join(server.home, '资料', 'empty'), { recursive: true });
   await fs.writeFile(path.join(server.home, '资料', '.hidden'), 'hidden');
   await fs.writeFile(path.join(server.home, 'large.bin'), Buffer.alloc(2 * 1024 * 1024, 17));
@@ -55,17 +66,35 @@ async function main() {
     await page.locator('dialog').getByRole('button', { name: '解压', exact: true }).click();
     await expect(page.locator('#file-transfers [data-operation=extract]')).toContainText('正在解压');
     await expect(page.locator('#file-transfers [data-operation=extract] progress')).toBeVisible();
+    holdCleanup = new Promise(resolve => { releaseCleanup = resolve; });
     releaseExtraction(); holdExtraction = null;
+    await expect(page.getByRole('progressbar', { name: '正在清理临时文件' })).toHaveAttribute('max', '4');
+    releaseCleanup(); holdCleanup = null;
     await expect(page.locator('#file-transfers [data-operation=extract]')).toContainText('已完成');
     await expect(page.locator('#file-transfers [data-operation=extract]')).toContainText('解压 资料.zip');
     expect(await fs.readFile(path.join(server.home, '解压结果', '资料', '.hidden'), 'utf8')).toBe('hidden');
+    await remote.locator('.file-name').filter({ hasText: '资料.zip' }).click();
+    await remote.getByRole('button', { name: '解压', exact: true }).click();
+    await page.locator('dialog').getByRole('button', { name: '新文件夹', exact: true }).click();
+    await page.locator('#modal-input').fill('取消解压');
+    holdSaving = new Promise(resolve => { releaseSaving = resolve; });
+    await page.locator('dialog').getByRole('button', { name: '解压', exact: true }).click();
+    const saving = page.locator('#file-transfers [data-operation=extract][data-state=running]');
+    await expect(saving).toContainText('正在保存结果');
+    await expect(saving.getByRole('progressbar', { name: '正在保存结果' })).toHaveAttribute('max', '4');
+    await expect.poll(() => fs.stat(path.join(server.home, '取消解压', '资料', 'empty')).then(() => true).catch(() => false)).toBe(true);
+    await saving.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(saving).toContainText('正在取消');
+    releaseSaving(); holdSaving = null;
+    await expect(page.locator('#file-transfers [data-operation=extract][data-state=canceled]')).toContainText('已取消');
+    expect((await fs.readdir(server.home)).filter(name => name === '取消解压' || name.startsWith('.ternest-archive-'))).toEqual([]);
     await fs.writeFile(path.join(server.home, 'broken.zip'), 'not an archive');
     await remote.getByRole('button', { name: '刷新', exact: true }).click();
     await remote.locator('.file-name').filter({ hasText: 'broken.zip' }).click();
     await remote.getByRole('button', { name: '解压', exact: true }).click();
     await page.locator('dialog').getByRole('button', { name: '当前目录', exact: true }).click();
     await expect(page.locator('#file-transfers [data-operation=extract][data-state=failed]')).toContainText('失败');
-    await expect(page.locator('#file-transfers [data-operation=extract]')).toHaveCount(2);
+    await expect(page.locator('#file-transfers [data-operation=extract]')).toHaveCount(3);
     await remote.locator('.file-name').filter({ hasText: 'large.bin' }).click();
     holdReads = new Promise(resolve => { releaseReads = resolve; });
     await remote.getByRole('button', { name: '下载到左侧', exact: true }).click();
@@ -91,7 +120,7 @@ async function main() {
     await expect(page.locator('.file-transfer:not(.file-operation)')).toContainText('Completed');
     await expect(page.locator('.file-transfer-heading')).toContainText('Activity');
     expect(await page.locator('#file-transfers').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    await expect(page.locator('#file-transfers [data-operation=extract]')).toHaveCount(2);
+    await expect(page.locator('#file-transfers [data-operation=extract]')).toHaveCount(3);
     await page.evaluate(() => window.ternestI18n.set('zh-CN'));
     await expect.poll(() => remote.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     const localFile = path.join(root, 'upload-progress.bin');
@@ -108,7 +137,21 @@ async function main() {
     await expect(page.locator('#terminal-file-progress')).toBeHidden();
     expect((await fs.readFile(path.join(server.home, 'upload-progress.bin'))).equals(await fs.readFile(localFile))).toBe(true);
     await page.locator('#workspace-mode [data-action=open-sftp]').click();
+    await remote.locator('.file-name').filter({ hasText: 'upload-progress.bin' }).click();
+    await remote.getByRole('button', { name: '删除', exact: true }).click();
+    await page.locator('dialog').getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.locator('#file-transfers [data-operation=remove]')).toContainText('删除成功');
+    const activityRows = page.locator('#file-transfers .file-transfer[data-state=completed]');
+    await expect(activityRows).toHaveCount(5);
+    const activityColumns = () => activityRows.evaluateAll(rows => rows.map(row => [
+      Math.round(row.querySelector('.file-activity-name').getBoundingClientRect().left),
+      Math.round(row.querySelector('.file-activity-details').getBoundingClientRect().left),
+      Math.round(row.querySelector('.file-activity-status').getBoundingClientRect().right),
+      Math.round(row.getBoundingClientRect().height)
+    ].join('/')));
+    expect(new Set(await activityColumns()).size).toBe(1);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
+    expect(new Set(await activityColumns()).size).toBe(1);
     await page.screenshot({ path: path.join(__dirname, '../artifacts/archive-sftp.png'), scale: 'css' });
     await page.evaluate(async () => {
       const original = call;
@@ -139,11 +182,13 @@ async function main() {
     await expect(remote.getByRole('button', { name: '压缩', exact: true })).toHaveCount(0);
     await expect(remote.getByRole('button', { name: '解压', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
-    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH ZIP creation and extraction', 'hidden files round trip', 'bottom activity records show live extraction progress and retain success and failure history', 'no archive or deletion status blocks above the file list', 'task status and directory refresh', 'upload and download remain visible after switching to terminal', '740px English progress and activity layout', 'local terminal hides another session’s progress', 'completed transfers hide terminal progress without losing SFTP history', 'missing tools hide toolbar and context menu actions', 'refresh detects supported formats and restricts format choices', 'failed tool detection hides archive actions'] }));
+    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH ZIP creation and extraction', 'hidden files round trip', 'activity records show extraction, saving and cleanup progress', 'canceling while saving removes partial results and retains a canceled record', 'no archive or deletion status blocks above the file list', 'task status and directory refresh', 'upload and download remain visible after switching to terminal', '740px English progress and activity layout', 'local terminal hides another session’s progress', 'completed transfers hide terminal progress without losing SFTP history', 'missing tools hide toolbar and context menu actions', 'refresh detects supported formats and restricts format choices', 'failed tool detection hides archive actions'] }));
   } finally {
     releaseReads?.();
     releaseWrites?.();
     releaseExtraction?.();
+    releaseSaving?.();
+    releaseCleanup?.();
     if (app) await app.close();
     await server.close();
     await fs.rm(root, { recursive: true, force: true });
