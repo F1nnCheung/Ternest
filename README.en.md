@@ -56,6 +56,15 @@ Each backup is a separate encrypted configuration snapshot. SFTP transfers are e
 
 Backups and workspace locking are both off by default. Backup passphrase, interval, folder, status and export appear only when backups are enabled. Enabling backups creates Ternest in the system Documents folder. Selecting a folder containing `.ternest` files prompts you to restore without importing automatically. Password, recovery and idle-lock controls, the lock button and system screen-lock behavior require workspace locking. Disabling locking keeps your password and security question for reuse when re-enabled. Windows uninstall removes configuration. On macOS use the in-app uninstall cleanup; dragging the app to Trash alone leaves configuration. Independent backups are kept.
 
+## What changes in v1.0.3
+
+- The VPN authorization terminal stays expanded while connecting or reconnecting. Success collapses it and keeps the status card visible.
+- A failed connection retains the status card, expanded terminal and output after the process exits. A clean disconnect hides the card.
+- SFTP compression and extraction support cancellation, with progress for publishing results and cleanup and improved concurrency.
+- Host forms let you select an existing group or enter a new group.
+
+See the [v1.0.3 release notes](docs/releases/1.0.3.md) and [VPN guide](https://f1nncheung.github.io/Ternest/help/vpn.html) for details.
+
 ## What changes in v1.0.2
 
 - SFTP gains recursive folder deletion, bounded concurrent uploads and server-side archives using existing tools only. No components are installed on your server. Windows ZIP attributes are recognized; unsafe paths, links and overwrites are rejected.

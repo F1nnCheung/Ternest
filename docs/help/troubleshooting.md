@@ -24,7 +24,7 @@ shasum -a 256 Ternest-1.0.2-macOS-arm64.dmg
 PowerShell 可用以下命令核对文件：
 
 ```powershell
-Get-FileHash .\Ternest-1.0.2-Windows-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Ternest-1.0.3-Windows-x64-Setup.exe -Algorithm SHA256
 ```
 
 ## SSH 连接失败或提示指纹改变
@@ -49,7 +49,7 @@ Get-FileHash .\Ternest-1.0.2-Windows-x64-Setup.exe -Algorithm SHA256
 - 打开 VPN 支持说明，检查引擎是否已安装；Windows 还需驱动。
 - 核对配置协议。Ternest 支持兼容 .ovpn TUN 与 WireGuard 配置，不支持 IKEv2/IPsec 或企业专有登录。
 - macOS 管理员弹框填写当前电脑的登录密码，VPN 账号密码按对应凭据提示填写；不要混用工作台解锁口令或备份加密口令。
-- 展开授权终端查看脱敏输出，确认服务端、证书、路由和认证要求。
+- v1.0.3 连接或重连时授权终端自动展开，成功后自动收起；失败后状态卡片和终端输出继续保留。查看输出，确认服务端、证书、路由和认证要求；已经连接时可手动展开终端。
 - WireGuard 显示“隧道已启用”后仍需确认远端可达；该状态不表示已验证握手。
 
 断开清理失败时请先重试断开，再检查系统路由和 DNS。完整说明见[VPN 配置与连接](vpn.md)。
@@ -60,7 +60,7 @@ Get-FileHash .\Ternest-1.0.2-Windows-x64-Setup.exe -Algorithm SHA256
 
 ## SFTP 没有压缩或解压按钮
 
-Ternest 只调用服务器已有工具，不会在用户服务器安装任何东西，也不需要 Python。压缩需已有 `zip`，或 `tar` 和 `gzip`；解压按选中文件的格式检测 `unzip`、`tar`、`gzip`，支持 ZIP 的 libarchive `tar` 也可解压 ZIP。还需已有 `ln` 用于无覆盖保存。缺少对应工具时隐藏按钮和右键菜单项。
+Ternest 只调用服务器已有工具，不会在用户服务器安装任何东西，也不需要 Python。压缩需已有 `zip`，或 `tar` 和 `gzip`；解压按选中文件的格式检测 `unzip`、`tar`、`gzip`，支持 ZIP 的 libarchive `tar` 也可解压 ZIP。解压结果优先使用 SFTP 硬链接扩展无覆盖保存，不支持该扩展时需已有 `ln`。缺少对应压缩或解压工具时隐藏按钮和右键菜单项。
 
 如果工具确实存在，点击服务器列表的刷新按钮重新检测。SSH 非交互环境的 PATH 与终端可能不同；只允许 SFTP 或禁止 SSH 命令执行的服务器无法使用此功能。列表无法安全解析时会停止操作，不修改服务器环境。详见[文件管理](files.md)。
 

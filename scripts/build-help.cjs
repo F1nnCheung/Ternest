@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'docs/help');
+const version = require('../package.json').version;
 const pages = [
   { slug: 'index', title: '帮助中心', group: '开始使用', description: '按任务查找图文操作步骤' },
   { slug: 'getting-started', title: '安装与首次使用', group: '开始使用', description: '选择安装包，按需开启备份和锁定' },
@@ -115,7 +116,7 @@ function buildHelp(output) {
     const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="${escapeHTML(page.description)} — Ternest 图文使用手册"><meta name="theme-color" content="#f7f9fc"><title>${escapeHTML(page.title)} — Ternest 使用手册</title><link rel="icon" href="../assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="../styles.css"></head>
 <body><a class="skip-link" href="#main">跳到正文</a><header class="site-header wrap"><a class="brand" href="../index.html" aria-label="Ternest 首页"><img src="../assets/mark.svg" width="32" height="32" alt=""><span>Ternest</span></a><nav aria-label="主导航"><a href="../index.html#features">功能</a><a href="../downloads.html">下载</a><a href="index.html" aria-current="page">手册</a><a href="https://github.com/F1nnCheung/Ternest">GitHub ↗</a></nav></header>
-<div class="help-layout wrap"><aside class="help-sidebar"><a class="help-home" href="index.html">Ternest 使用手册</a><nav aria-label="手册章节">${nav}</nav></aside><div class="help-content"><details class="help-mobile-nav"><summary>浏览手册目录</summary><nav aria-label="移动版手册章节">${nav}</nav></details><main id="main" class="help-article" tabindex="-1" aria-labelledby="page-title"><p class="product-label"><span class="connection-dot" aria-hidden="true"></span>使用手册 · v1.0.0</p>${rendered.html}<nav class="help-adjacent" aria-label="相邻章节">${adjacent}</nav></main></div><aside class="help-on-page"><nav aria-label="本页内容"><p>本页内容</p>${contents}</nav></aside></div>
+<div class="help-layout wrap"><aside class="help-sidebar"><a class="help-home" href="index.html">Ternest 使用手册</a><nav aria-label="手册章节">${nav}</nav></aside><div class="help-content"><details class="help-mobile-nav"><summary>浏览手册目录</summary><nav aria-label="移动版手册章节">${nav}</nav></details><main id="main" class="help-article" tabindex="-1" aria-labelledby="page-title"><p class="product-label"><span class="connection-dot" aria-hidden="true"></span>使用手册 · v${escapeHTML(version)}</p>${rendered.html}<nav class="help-adjacent" aria-label="相邻章节">${adjacent}</nav></main></div><aside class="help-on-page"><nav aria-label="本页内容"><p>本页内容</p>${contents}</nav></aside></div>
 <footer class="site-footer wrap"><a class="brand" href="../index.html"><img src="../assets/mark.svg" width="28" height="28" alt=""><span>Ternest</span></a><p>本地优先，开源共建</p><nav aria-label="页脚"><a href="../downloads.html">下载安装</a><a href="index.html">使用手册</a><a href="https://github.com/F1nnCheung/Ternest/issues">反馈问题</a></nav></footer></body></html>`;
     fs.writeFileSync(path.join(output, 'help', `${page.slug}.html`), html);
   }

@@ -39,13 +39,13 @@
     <section class="features wrap section-space" id="features" aria-labelledby="features-title">
       <div class="section-intro"><p class="section-label">一张工作台</p><h2 id="features-title">从连接开始，<br>把事情做完。</h2><p>终端、文件和网络工具共用同一份连接资料。少一些来回切换，多一点对当前工作的专注。</p></div>
       <dl class="feature-list">
-        <div><dt><span class="feature-symbol" aria-hidden="true">&gt;_</span>SSH 与本机终端</dt><dd>多会话页签，支持密码、私钥和 SSH Agent。首次连接核对服务器指纹，切换任务时保留会话。</dd></div>
-        <div><dt><span class="feature-symbol" aria-hidden="true">⇄</span>双栏 SFTP</dt><dd>本机与服务器并排浏览，支持拖拽、递归传输和删除，调用服务器已有工具压缩解压；进度和结果集中在底部操作记录。同一会话内跟随终端目录。</dd></div>
-        <div><dt><span class="feature-symbol" aria-hidden="true">↳</span>端口转发与 VPN</dt><dd>保存本地或远程 TCP 转发规则。导入或手动录入 .ovpn（TUN）、WireGuard 配置，通过独立安装的引擎连接。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">&gt;_</span>SSH 与本机终端</dt><dd>多会话页签，支持密码、私钥和 SSH Agent。主机可选择已有分组；首次连接核对服务器指纹，切换任务时保留会话。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">⇄</span>双栏 SFTP</dt><dd>本机与服务器并排浏览，支持拖拽、递归传输和删除，调用服务器已有工具压缩解压。归档任务可取消，保存与清理进度集中在底部操作记录。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">↳</span>端口转发与 VPN</dt><dd>保存本地或远程 TCP 转发规则，导入或手动录入 .ovpn、WireGuard 配置。VPN 连接中展开授权终端，成功后收起，失败时保留状态与输出。</dd></div>
         <div><dt><span class="feature-symbol" aria-hidden="true">{ }</span>密钥与命令片段</dt><dd>集中管理常用私钥与多行命令。查看密钥指纹、主机关联和命令内容，再执行下一步。</dd></div>
       </dl>
-      <div class="feature-previews" aria-label="v1.0.2 功能实图">
-        <figure class="feature-preview"><a href="help/files.html"><img src="assets/sftp.png" width="1440" height="900" alt="SFTP 双栏文件列表，下方集中展示删除成功、解压完成和上传结果" loading="lazy"></a><figcaption><h3>文件操作，进度与结果都看得见。</h3><p>v1.0.2 支持删除非空文件夹、并发上传和服务器端压缩解压；只调用服务器已有工具。</p><a class="text-link" href="help/files.html">查看文件管理步骤</a></figcaption></figure>
+      <div class="feature-previews" aria-label="功能实图">
+        <figure class="feature-preview"><a href="help/files.html"><img src="assets/sftp.png" width="1440" height="900" alt="SFTP 双栏文件列表，下方集中展示删除成功、解压完成和上传结果" loading="lazy"></a><figcaption><h3>文件操作，进度与结果都看得见。</h3><p>v1.0.3 支持取消压缩与解压，细化保存和清理进度；归档仍只调用服务器已有工具。</p><a class="text-link" href="help/files.html">查看文件管理步骤</a></figcaption></figure>
         <figure class="feature-preview"><a href="help/backup-sync.html"><img src="assets/backups.png" width="880" height="744" alt="资源备份设置，包含启用开关、独立备份加密口令、频率、目录和最近备份时间" loading="lazy"></a><figcaption><h3>备份与锁定，分别由你决定。</h3><p>两项默认关闭。备份保存独立加密快照；工作台锁定开启后，才需要解锁口令和密保。</p><a class="text-link" href="help/backup-sync.html">了解备份、恢复与锁定</a></figcaption></figure>
       </div>
     </section>
