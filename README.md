@@ -29,14 +29,14 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 
 ## 安装与下载
 
-当前版本：**v1.0.2**。
+当前版本：**v1.0.3**（Windows x64）；macOS 安装包仍为 **v1.0.2**。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
 | macOS Intel（x64） | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
 | macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
-| Windows x64 安装版 | [Ternest-1.0.2-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Setup.exe) |
-| Windows x64 免安装版 | [Ternest-1.0.2-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Portable.exe) |
+| Windows x64 安装版 | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
+| Windows x64 免安装版 | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
 
 从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包，Linux 暂未提供安装包。
 
@@ -55,6 +55,15 @@ Windows：`Setup.exe` 提供安装向导，`Portable.exe` 可直接运行；当�
 资源备份只保存加密配置，SFTP 传输文件不会进入备份。每次生成独立快照，保留此前备份，不读取或合并目录中的文件。请定期另存到其他设备。
 
 备份和锁定开关默认均关闭。开启备份后才显示加密口令、频率、目录、状态和导出；默认在系统文档目录自动创建 `Ternest`。选择含 `.ternest` 文件的备份目录时会询问是否恢复，不会自动导入。开启锁定后才显示口令、密保、自动锁定时间和右上角锁定按钮，系统锁屏才锁定；关闭后保留原口令和密保，再次开启直接沿用。Windows 卸载清理配置；macOS 请使用应用内“卸载并清除本机资料”，单纯拖进废纸篓不清理配置。独立备份文件保留。
+
+## v1.0.3 授权终端与操作进度
+
+- VPN 连接或重连时自动展开授权终端并保持展开；连接成功后自动收起，状态卡片继续显示。
+- 连接失败后保留状态卡片、展开的终端和历史输出，便于排查；正常断开后隐藏卡片。
+- SFTP 压缩、解压支持取消，操作记录显示保存结果和清理进度；优化结果发布和临时文件清理的并发处理。
+- 新建、编辑主机可选择已有分组，也可手动填写新分组。
+
+详细变化见 [v1.0.3 发布说明](docs/releases/1.0.3.md)，连接状态说明见 [VPN 使用手册](https://f1nncheung.github.io/Ternest/help/vpn.html)。
 
 ## v1.0.2 文件管理与备份
 

@@ -29,14 +29,14 @@ Screenshots come from the current application and use fictional `example.com` co
 
 ## Install and download
 
-Current release: **v1.0.2**.
+Current release: **v1.0.3** for Windows x64. macOS packages remain at **v1.0.2**.
 
 | System and processor | Package name |
 | --- | --- |
 | macOS Intel (x64) | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
 | macOS Apple Silicon (M series, arm64) | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
-| Windows x64 installer | [Ternest-1.0.2-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Setup.exe) |
-| Windows x64 portable | [Ternest-1.0.2-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Portable.exe) |
+| Windows x64 installer | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
+| Windows x64 portable | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
 
 Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository. Linux packages are not currently provided.
 
@@ -55,6 +55,15 @@ On Windows, use `Setup.exe` for the installation wizard or `Portable.exe` to run
 Each backup is a separate encrypted configuration snapshot. SFTP transfers are excluded, earlier backups are retained, and files in the folder are never read or merged. Keep additional copies on another device.
 
 Backups and workspace locking are both off by default. Backup passphrase, interval, folder, status and export appear only when backups are enabled. Enabling backups creates Ternest in the system Documents folder. Selecting a folder containing `.ternest` files prompts you to restore without importing automatically. Password, recovery and idle-lock controls, the lock button and system screen-lock behavior require workspace locking. Disabling locking keeps your password and security question for reuse when re-enabled. Windows uninstall removes configuration. On macOS use the in-app uninstall cleanup; dragging the app to Trash alone leaves configuration. Independent backups are kept.
+
+## What changes in v1.0.3
+
+- The VPN authorization terminal stays expanded while connecting or reconnecting. Success collapses it and keeps the status card visible.
+- A failed connection retains the status card, expanded terminal and output after the process exits. A clean disconnect hides the card.
+- SFTP compression and extraction support cancellation, with progress for publishing results and cleanup and improved concurrency.
+- Host forms let you select an existing group or enter a new group.
+
+See the [v1.0.3 release notes](docs/releases/1.0.3.md) and [VPN guide](https://f1nncheung.github.io/Ternest/help/vpn.html) for details.
 
 ## What changes in v1.0.2
 

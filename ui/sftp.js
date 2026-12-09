@@ -399,17 +399,46 @@ function recordFileOperation(id, job) {
   while (finished.length > 30) fileOperations.delete(finished.shift()[0]);
   renderFileTransfers();
 }
+function fileActivityRow({ operation, state, symbol, name, details, status, progress, error, cancelAction, cancelId }) {
+  return `<div class="file-transfer${operation ? ' file-operation' : ''}"${operation ? ` data-operation="${escape(operation)}"` : ''} data-state="${escape(state)}">
+    <strong class="file-activity-name">${icon(symbol)}<span title="${escape(name)}">${escape(name)}</span></strong>
+    <span class="file-activity-details" title="${escape(details)}">${escape(details)}</span>
+    <div class="file-activity-status">
+      ${cancelAction ? `<button type="button" class="button" data-file-action="${escape(cancelAction)}" data-job="${escape(cancelId)}">${t('取消')}</button>` : ''}
+      <span class="${state === 'failed' ? 'danger' : ''}">${escape(status)}</span>
+    </div>
+    ${progress ? `<progress max="${Math.max(1, progress.max)}" ${progress.value === undefined ? '' : `value="${progress.value}"`} aria-label="${escape(progress.label)}"></progress>` : ''}
+    ${error ? `<span class="file-activity-error danger">${escape(error)}</span>` : ''}
+  </div>`;
+}
 function archiveRecord(job) {
   const label = t(job.operation === 'compress' ? '压缩' : '解压');
-  const stage = t(({ checking: '正在检查文件', compressing: '正在压缩', extracting: '正在解压', publishing: '正在保存结果' })[job.stage]);
-  const percent = job.stage === 'extracting' && job.total > 0 ? Math.min(100, Math.floor(job.bytes / job.total * 100)) : null;
-  const status = job.state === 'completed' ? t('已完成') : job.state === 'failed' ? t('失败') : stage;
-  const details = job.error ? t(job.error) : job.state === 'completed' ? job.target : `${job.completedFiles || 0}/${job.files || 0} ${t('个项目')} · ${fileSize(job.bytes)} / ${fileSize(job.total)}`;
-  return `<div class="file-transfer file-operation" data-operation="${job.operation}" data-state="${job.state}"><div class="file-transfer-details"><strong>${icon(job.operation === 'compress' ? 'archive' : 'package-open')}<span>${label} ${escape(job.name)}</span></strong><span>${escape(details)}${job.skipped ? ` · ${t('已跳过符号链接')} ${job.skipped}` : ''}</span>${job.state === 'running' ? `<progress max="100" ${percent === null ? '' : `value="${percent}"`} aria-label="${label}"></progress>` : ''}</div><span class="${job.state === 'failed' ? 'danger' : ''}">${status}</span></div>`;
+  const stage = t(({ checking: '正在检查文件', compressing: '正在压缩', extracting: '正在解压', publishing: '正在保存结果', cleaning: '正在清理临时文件', canceling: '正在取消' })[job.stage]);
+  const running = job.state === 'running';
+  const countStage = ['publishing', 'cleaning'].includes(job.stage) && Number.isFinite(job.stageTotal);
+  const total = countStage ? job.stageTotal : job.stage === 'extracting' ? job.total : 0;
+  const completed = countStage ? job.stageCompleted : job.bytes;
+  const status = ({ completed: t('已完成'), failed: t('失败'), canceled: t('已取消') })[job.state] || stage;
+  let details = `${job.completedFiles || 0}/${job.files || 0} ${t('个项目')} · ${fileSize(job.bytes)} / ${fileSize(job.total)}`;
+  if (job.error) details = '';
+  else if (job.state === 'completed') details = job.target;
+  else if (running && countStage) details = `${completed}/${total} ${t('个项目')}`;
+  if (job.skipped) details = [details, `${t('已跳过符号链接')} ${job.skipped}`].filter(Boolean).join(' · ');
+  const cancel = running && job.operation === 'extract' && !['canceling', 'cleaning'].includes(job.stage);
+  return fileActivityRow({
+    operation: job.operation, state: job.state, symbol: job.operation === 'compress' ? 'archive' : 'package-open',
+    name: `${label} ${job.name}`, details, status, error: job.error && t(job.error),
+    progress: running && { max: total, value: total > 0 ? completed : undefined, label: stage },
+    cancelAction: cancel && 'cancel-archive', cancelId: job.jobId
+  });
 }
 function removalRecord(job) {
   const label = job.state === 'completed' ? t('删除成功') : job.state === 'failed' ? t('删除未全部完成') : t(job.stage === 'checking' ? '正在检查待删除项目' : '正在删除');
-  return `<div class="file-transfer file-operation" data-operation="remove" data-state="${job.state}"><div class="file-transfer-details"><strong>${icon('trash-2')}<span>${t('删除')} ${escape(job.target)}</span></strong><span>${job.deleted} / ${job.total} ${t('个项目')}${job.failures?.length ? ` · ${escape(job.failures.map(t).join('\n'))}` : ''}</span>${job.state === 'running' ? `<progress max="${Math.max(1, job.total)}" ${job.stage === 'checking' ? '' : `value="${job.deleted}"`} aria-label="${t('删除进度')}"></progress>` : ''}</div><span class="${job.state === 'failed' ? 'danger' : ''}">${escape(label)}</span></div>`;
+  return fileActivityRow({
+    operation: 'remove', state: job.state, symbol: 'trash-2', name: `${t('删除')} ${job.target}`,
+    details: `${job.deleted}/${job.total} ${t('个项目')}`, status: label, error: job.failures?.map(t).join('\n'),
+    progress: job.state === 'running' && { max: job.total, value: job.stage === 'checking' ? undefined : job.deleted, label: t('删除进度') }
+  });
 }
 async function archiveFiles(operation, id, view) {
   const selected = selectedFiles(view).map(({ entry }) => entry);
@@ -456,7 +485,13 @@ function renderFileTransfers() {
     const active = ['running', 'queued'].includes(item.state);
     const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : item.state === 'completed' ? 100 : 0;
     const label = { queued: t('等待中'), running: `${percent}%`, completed: t('已完成'), failed: t('失败'), canceled: t('已取消'), skipped: t('已跳过') }[item.state];
-    return `<div class="file-transfer"><div class="file-transfer-details"><strong>${icon(item.direction === 'upload' ? 'upload' : 'download')}<span>${item.direction === 'upload' ? t('上传') : t('下载')} ${escape(item.name)}</span></strong><span>${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}${item.error ? ` · ${escape(item.error)}` : ''}</span>${active ? h`<progress value="${percent}" max="100" aria-label="${escape(item.name)} 的传输进度"></progress>` : ''}</div><span class="${item.state === 'failed' ? 'danger' : ''}">${label}</span>${active ? h`<button class="button" data-file-action="cancel" data-transfer="${item.transferId}">取消</button>` : ''}</div>`;
+    const details = `${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}`;
+    return fileActivityRow({
+      state: item.state, symbol: item.direction === 'upload' ? 'upload' : 'download', name: `${t(item.direction === 'upload' ? '上传' : '下载')} ${item.name}`,
+      details, status: label, error: item.error,
+      progress: active && { max: 100, value: percent, label: `${item.name} · ${t('文件传输进度')}` },
+      cancelAction: active && 'cancel', cancelId: item.transferId
+    });
   }).join('') : `<p class="file-transfer-empty">${t('本次会话还没有文件操作。')}</p>`;
 }
 async function handleFileAction(action, element) {
@@ -467,12 +502,14 @@ async function handleFileAction(action, element) {
   const root = fileView(id);
   const side = element.dataset.side || 'remote';
   const view = side === 'local' ? root.local : root;
+  if (action === 'cancel-archive') return call('sftpArchiveCancel', { id, jobId: element.dataset.job });
   if (action === 'cancel') {
-    const position = fileJobs.findIndex(job => job.jobId === element.dataset.transfer);
-    if (position !== -1) { fileJobs.splice(position, 1); fileTransfers.get(element.dataset.transfer).state = 'canceled'; renderFileTransfers(); return; }
-    const starting = startingFileJobMap.get(element.dataset.transfer);
+    const transferId = element.dataset.job;
+    const position = fileJobs.findIndex(job => job.jobId === transferId);
+    if (position !== -1) { fileJobs.splice(position, 1); fileTransfers.get(transferId).state = 'canceled'; renderFileTransfers(); return; }
+    const starting = startingFileJobMap.get(transferId);
     if (starting) { starting.canceled = true; return; }
-    return call('sftpCancel', { id, transferId: element.dataset.transfer });
+    return call('sftpCancel', { id, transferId });
   }
   if (action === 'hidden') { view.showHidden = !view.showHidden; fileSelection(view).clear(); view.selectedPath = ''; renderSftp(); return; }
   if (action === 'refresh') { if (side === 'remote') detectArchiveTools(id, true); return loadFileDirectory(side, view.listing?.path); }

@@ -48,7 +48,7 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
         child.stdout.on('data', data => channel.write(data)); child.stderr.on('data', data => channel.stderr.write(data));
         child.on('close', code => { executions.delete(child); channel.exit(code ?? 1); channel.end(); });
         channel.on('close', () => { if (executions.has(child)) child.kill(); });
-        channel.on('signal', (acceptSignal, _rejectSignal, infoSignal) => { acceptSignal?.(); child.kill(infoSignal.name === 'TERM' ? 'SIGTERM' : 'SIGKILL'); });
+        session.on('signal', (acceptSignal, _rejectSignal, infoSignal) => { acceptSignal?.(); child.kill(infoSignal.name === 'TERM' ? 'SIGTERM' : 'SIGKILL'); });
       });
       session.on('shell', acceptShell => {
         const channel = acceptShell();

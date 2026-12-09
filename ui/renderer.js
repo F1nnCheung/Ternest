@@ -224,11 +224,14 @@ function renderLocked() {
     catch (error) { $('#unlock-error').textContent = error.message; submit.disabled = false; }
   };
 }
+function hostGroups() {
+  return [...new Set(records('host').map(item => item.value.group).filter(Boolean))].sort();
+}
 function renderHosts() {
   const focusedFavorite = document.activeElement?.closest('.host-favorite, #favorite-filter');
   setHeading(t('工作空间'), t('所有主机'), true);
   const query = state.query.toLowerCase();
-  const groups = [...new Set(records('host').map(item => item.value.group).filter(Boolean))].sort();
+  const groups = hostGroups();
   const list = records('host').filter(item => (!state.favoritesOnly || item.value.favorite) && (!state.group || item.value.group === state.group) && [item.value.name, item.value.address, item.value.group, item.value.username].join(' ').toLowerCase().includes(query)).sort((first, second) => first.value.name.localeCompare(second.value.name, window.ternestI18n.language, { numeric: true }));
   if (!list.some(item => item.id === state.selectedHost)) state.selectedHost = list[0]?.id || null;
   const selected = list.find(item => item.id === state.selectedHost);
@@ -290,11 +293,12 @@ function hostInspector(item) {
 function renderHostForm(id) {
   editingHostId = id;
   const item = id ? record('host', id) : null;
+  const groups = hostGroups();
   editing = true;
   setHeading(t('主机管理'), item ? t('编辑主机') : t('新建主机'));
   content.innerHTML = h`<div class="panel"><h2>${item ? t('更新连接资料') : t('添加一台主机')}</h2><p>资料保存在加密保险库内。主机密码也可以留空，在每次连接时输入。</p><form id="host-form"><div class="form-grid">
     <div class="field"><label for="host-name">名称</label><input id="host-name" name="name" required maxlength="200" value="${escape(item?.value.name)}" placeholder="例如：开发服务器"></div>
-    <div class="field"><label for="host-group">分组</label><input id="host-group" name="group" maxlength="200" value="${escape(item?.value.group)}" placeholder="例如：生产环境"></div>
+    <div class="field"><label for="host-group">分组</label><div class="host-group-input"><input id="host-group" name="group" maxlength="200" value="${escape(item?.value.group)}" placeholder="例如：生产环境">${groups.length ? `<button type="button" class="host-group-toggle" popovertarget="host-group-options" aria-label="${t('选择已有分组')}">${icon('chevron-down')}</button><div id="host-group-options" class="host-group-options" popover>${groups.map(group => `<button type="button" value="${escape(group)}">${escape(group)}</button>`).join('')}</div>` : ''}</div></div>
     <div class="field"><label for="host-address">地址</label><input id="host-address" name="address" required maxlength="253" value="${escape(item?.value.address)}" placeholder="server.example.com"></div>
     <div class="field"><label for="host-port">端口</label><input id="host-port" name="port" required type="number" min="1" max="65535" value="${item?.value.port || 22}"></div>
     <div class="field"><label for="host-user">用户名</label><input id="host-user" name="username" required maxlength="100" value="${escape(item?.value.username)}" placeholder="例如：ubuntu"></div>
@@ -305,6 +309,14 @@ function renderHostForm(id) {
     <div class="field full"><label for="host-notes">备注</label><textarea id="host-notes" name="notes" maxlength="4000">${escape(item?.value.notes)}</textarea></div>
     </div><p class="form-error" id="host-error" role="alert"></p><div class="form-footer"><button type="button" class="button" data-action="cancel-form">取消</button><button class="button primary" type="submit">保存主机</button></div></form></div>`;
   const form = $('#host-form');
+  const groupOptions = $('#host-group-options');
+  if (groupOptions) groupOptions.onclick = event => {
+    const option = event.target.closest('button');
+    if (!option) return;
+    form.group.value = option.value;
+    groupOptions.hidePopover();
+    form.group.focus();
+  };
   enhancePasswordFields(form);
   const updateAuth = () => { $('#password-field').hidden = form.auth.value !== 'password'; $('#key-field').hidden = form.auth.value !== 'key'; };
   form.auth.onchange = updateAuth; updateAuth();

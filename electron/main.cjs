@@ -573,6 +573,7 @@ async function sftpAction(name, payload) {
   if (!session?.files) throw new Error('请先连接 SSH 会话');
   const files = session.files;
   if (name === 'sftpArchive') return session.archives.start(payload);
+  if (name === 'sftpArchiveCancel') return session.archives.cancel(payload.jobId);
   if (name === 'sftpArchiveTools') return session.archives.detect();
   if (name === 'sftpList') return files.list(payload.path || '.');
   if (name === 'sftpMkdir') return files.mkdir(payload.path, payload.name);
@@ -630,7 +631,7 @@ app.whenReady().then(async () => {
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   ipcMain.handle('ternest:action', (event, name, payload) => {
     if (!authorized(event)) return { ok: false, error: '请求来源无效' };
-    if (['checkUpdates', 'sftpList', 'localList', 'sftpArchiveTools'].includes(name)) return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
+    if (['checkUpdates', 'sftpList', 'localList', 'sftpArchiveTools', 'sftpArchiveCancel'].includes(name)) return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
     if (!['status', 'sync', 'appearance', 'localTerminalBell', 'forwardList', 'vpnStatus', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
     return enqueue(async () => { try { return { ok: true, data: await action(name, payload) }; } catch (error) { return { ok: false, error: error.message }; } });
   });
