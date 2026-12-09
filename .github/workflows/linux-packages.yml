@@ -1,0 +1,50 @@
+name: Build Linux release packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Release tag or commit to package
+        required: true
+        default: v1.0.3
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          path: release-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: release-source/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y zsh libfuse2t64 libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+      - run: npm ci
+        working-directory: release-source
+      - run: npm run check
+        working-directory: release-source
+      - run: npm test
+        working-directory: release-source
+      - name: Build packages with Electron native dependencies
+        run: node scripts/build-linux.cjs "$GITHUB_WORKSPACE/release-source"
+      - name: Verify package sources, architecture and native terminal
+        run: node scripts/verify-linux-package.cjs "$GITHUB_WORKSPACE/release-source"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ternest-Linux-x64
+          if-no-files-found: error
+          path: |
+            release-source/dist/*.AppImage
+            release-source/dist/*.deb
+            release-source/dist/verified-linux.json

@@ -41,6 +41,7 @@
     "build:mac-vpn": "node scripts/build-mac-vpn.cjs",
     "test:mac-vpn": "node scripts/mac-vpn-smoke.cjs",
     "dist:win": "electron-builder --win --publish never",
+    "dist:linux": "node scripts/build-linux.cjs",
     "test:workspace": "node scripts/workspace-smoke.cjs",
     "test:workbench": "node scripts/sftp-workbench.cjs",
     "test:sftp-conflicts": "node scripts/sftp-conflicts.cjs",

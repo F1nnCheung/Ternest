@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const rootFiles = new Set(['.gitattributes', '.gitignore', 'LICENSE', 'README.md', 'README.en.md', 'THIRD_PARTY_NOTICES.md', 'CONTRIBUTING.md', 'SECURITY.md', 'PRIVACY.md', 'CHANGELOG.md', 'package.json', 'package-lock.json']);
+const rootFiles = new Set(['.gitattributes', '.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'README.en.md', 'THIRD_PARTY_NOTICES.md', 'CONTRIBUTING.md', 'SECURITY.md', 'PRIVACY.md', 'CHANGELOG.md', 'package.json', 'package-lock.json']);
 const allowedDirectories = new Set(['.github', 'docs', 'electron', 'lib', 'scripts', 'test', 'ui', 'website']);
 const excludedDirectories = new Set(['node_modules', 'dist', 'artifacts', '.tools', '.private', '.publish', '.aws', '.ssh', 'vendor']);
 const names = [...new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean))].sort();
