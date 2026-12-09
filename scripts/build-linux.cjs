@@ -16,7 +16,7 @@ async function main() {
       ...metadata.build,
       npmRebuild: true,
       linux: {
-        artifactName: 'Ternest-${version}-Linux-${arch}.${ext}',
+        artifactName: 'Ternest-${version}-Linux-x64.${ext}',
         executableName: 'ternest',
         icon: 'ui/assets/app-icon.png',
         category: 'Development',
