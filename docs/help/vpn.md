@@ -2,6 +2,8 @@
 
 Ternest 管理兼容配置，并通过你电脑上独立安装的连接引擎建立隧道。它不提供 VPN 账号或服务器。
 
+VPN 连接目前仅支持 macOS 和 Windows；Linux 可以管理兼容配置，暂不能通过 Ternest 建立 VPN 隧道。
+
 ## 支持范围
 
 - .ovpn（TUN）：单文件内嵌证书配置，支持 UDP/TCP、账号密码或客户端证书认证。

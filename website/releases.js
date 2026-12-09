@@ -26,10 +26,11 @@
     } catch { return null; }
   }
   function assets(release) {
-    return (Array.isArray(release.assets) ? release.assets : []).filter(asset => typeof asset.name === 'string' && /\.(dmg|exe)$/i.test(asset.name) && trustedUrl(asset.browser_download_url, 'download'));
+    return (Array.isArray(release.assets) ? release.assets : []).filter(asset => typeof asset.name === 'string' && /\.(dmg|exe|AppImage|deb)$/i.test(asset.name) && trustedUrl(asset.browser_download_url, 'download'));
   }
   function platform(asset) {
     if (/\.dmg$/i.test(asset.name)) return /arm64|aarch64|apple.silicon/i.test(asset.name) ? 'mac-arm' : 'mac-intel';
+    if (/\.(AppImage|deb)$/i.test(asset.name)) return 'linux';
     return 'windows';
   }
   function sizeLabel(asset) {
@@ -43,9 +44,9 @@
     const date = new Date(value);
     return Number.isFinite(date.getTime()) ? date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' }) : '';
   }
-  function matchesSystem(asset, system) { return system === 'mac' ? platform(asset).startsWith('mac-') : platform(asset) === 'windows'; }
+  function matchesSystem(asset, system) { return system === 'mac' ? platform(asset).startsWith('mac-') : platform(asset) === system; }
   function downloadButton(system, release, className = 'button primary') {
-    const button = element('button', system === 'mac' ? '下载 macOS 版' : '下载 Windows 版', className);
+    const button = element('button', `下载 ${{ mac: 'macOS', windows: 'Windows', linux: 'Linux' }[system]} 版`, className);
     button.type = 'button';
     button.setAttribute('aria-haspopup', 'dialog');
     button.addEventListener('click', () => openPicker(system, release));
@@ -96,7 +97,9 @@
     picker.querySelector('[data-picker-notes]').href = releaseUrl(pickerRelease);
     const variants = pickerSystem === 'mac'
       ? [['mac-arm', 'Apple Silicon', '适用于 M1、M2、M3、M4 等 M 系列芯片', asset => platform(asset) === 'mac-arm'], ['mac-intel', 'Intel', '适用于 Intel 处理器的 Mac', asset => platform(asset) === 'mac-intel']]
-      : [['setup', '安装版', '通过安装向导设置安装位置', asset => /setup|installer/i.test(asset.name)], ['portable', '免安装版', '无需安装，下载后直接运行', asset => !/setup|installer/i.test(asset.name)]];
+      : pickerSystem === 'linux'
+        ? [['appimage', 'AppImage', '赋予执行权限后运行，需要 FUSE 2 支持', asset => /\.AppImage$/i.test(asset.name)], ['deb', 'Debian 安装包', '适用于 Ubuntu、Debian 等发行版', asset => /\.deb$/i.test(asset.name)]]
+        : [['setup', '安装版', '通过安装向导设置安装位置', asset => /setup|installer/i.test(asset.name)], ['portable', '免安装版', '无需安装，下载后直接运行', asset => !/setup|installer/i.test(asset.name)]];
     let selected = false;
     for (const [key, title, description, match] of variants) {
       const asset = available.find(match);
@@ -121,10 +124,10 @@
   function openPicker(system, release) {
     ensurePicker();
     pickerSystem = system; pickerRelease = release;
-    picker.querySelector('#download-picker-title').textContent = `下载 ${system === 'mac' ? 'macOS' : 'Windows'} 版`;
-    picker.querySelector('#download-picker-description').textContent = system === 'mac' ? '选择芯片类型，获取适合这台 Mac 的安装包' : '选择使用方式，获取 Windows x64 安装包';
+    picker.querySelector('#download-picker-title').textContent = `下载 ${{ mac: 'macOS', windows: 'Windows', linux: 'Linux' }[system]} 版`;
+    picker.querySelector('#download-picker-description').textContent = system === 'mac' ? '选择芯片类型，获取适合这台 Mac 的安装包' : system === 'linux' ? '选择包格式，获取 Linux x64 安装包' : '选择使用方式，获取 Windows x64 安装包';
     picker.querySelector('legend').textContent = system === 'mac' ? '芯片类型' : '安装方式';
-    picker.querySelector('.picker-help').textContent = system === 'mac' ? '不知道芯片类型？打开苹果菜单 → 关于本机，查看“芯片”或“处理器”' : '安装版适合日常使用；免安装版可直接运行';
+    picker.querySelector('.picker-help').textContent = system === 'mac' ? '不知道芯片类型？打开苹果菜单 → 关于本机，查看“芯片”或“处理器”' : system === 'linux' ? 'Linux 需要图形桌面和系统密钥环；VPN 连接暂不支持 Linux' : '安装版适合日常使用；免安装版可直接运行';
     updatePickerVersions(); renderPickerPackages();
     document.body.classList.add('download-picker-open');
     picker.showModal();
@@ -147,7 +150,7 @@
     const quick = document.querySelector('[data-quick-downloads]');
     if (quick) {
       quick.replaceChildren();
-      for (const system of ['mac', 'windows']) {
+      for (const system of ['mac', 'windows', 'linux']) {
         if (available.some(asset => matchesSystem(asset, system))) quick.append(downloadButton(system, release, 'text-link'));
       }
     }
@@ -173,10 +176,10 @@
       if (Number.isFinite(new Date(release.published_at).getTime())) time.dateTime = new Date(release.published_at).toISOString();
       info.append(element('h3', label), time);
       const downloads = element('div', '', 'release-assets');
-      for (const system of ['mac', 'windows']) {
+      for (const system of ['mac', 'windows', 'linux']) {
         if (assets(release).some(asset => matchesSystem(asset, system))) {
           const button = downloadButton(system, release, 'text-link');
-          button.textContent = system === 'mac' ? 'macOS' : 'Windows';
+          button.textContent = { mac: 'macOS', windows: 'Windows', linux: 'Linux' }[system];
           downloads.append(button);
         }
       }

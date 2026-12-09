@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-使用 Node.js 24 LTS 和 npm，在 Windows 或 macOS 上运行：
+使用 Node.js 24 LTS 和 npm，在 Windows、macOS 或具有系统密钥环的 Linux 图形桌面上运行：
 
 ```sh
 npm ci

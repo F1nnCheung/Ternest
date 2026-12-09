@@ -29,20 +29,24 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 
 ## 安装与下载
 
-当前版本：**v1.0.3**（Windows x64）；macOS 安装包仍为 **v1.0.2**。
+当前版本：**v1.0.3**，提供 macOS、Windows 和 Linux 安装包。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
-| macOS Intel（x64） | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
-| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
+| macOS Intel（x64） | [Ternest-1.0.3-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-x64.dmg) |
+| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.3-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-arm64.dmg) |
 | Windows x64 安装版 | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
 | Windows x64 免安装版 | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
+| Linux x64 AppImage | [Ternest-1.0.3-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.AppImage) |
+| Linux x64 Debian / Ubuntu | [Ternest-1.0.3-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.deb) |
 
-从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包，Linux 暂未提供安装包。
+从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包。
 
 macOS：打开 DMG，将应用拖入“应用程序”。当前安装包采用 ad-hoc 签名，尚未经过 Apple Developer ID 签名与公证，系统可能提示无法验证开发者。确认下载来源及校验值后，可在“系统设置 → 隐私与安全性”中允许打开；“应用已损坏”提示应先检查文件完整性，不能与开发者验证提示等同处理。
 
 Windows：`Setup.exe` 提供安装向导，`Portable.exe` 可直接运行；当前包未进行代码签名。Apple Silicon 与 Windows 的实际运行验证范围见 [验证说明](docs/verification.md)。
+
+Linux：提供 x64 AppImage 和 Debian 包，需要图形桌面及可用的系统密钥环（GNOME Secret Service 或 KWallet）。AppImage 赋予执行权限后运行，需 FUSE 2 支持；Debian/Ubuntu 可使用 `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`。系统安全存储不可用时，应用拒绝以明文方式保存自动解锁凭据。Linux 暂不支持 VPN 连接。
 
 ## 开始使用
 
@@ -108,7 +112,7 @@ VPN 密码仅在勾选“保存密码”时加密存入保险库并包含在此�
 
 ## 从源码运行
 
-需要 Node.js 24 LTS、npm，以及 Windows 或 macOS 桌面会话。
+需要 Node.js 24 LTS、npm，以及 Windows、macOS 或具备系统密钥环的 Linux 图形桌面会话。
 
 ```sh
 git clone https://github.com/F1nnCheung/Ternest.git
@@ -130,9 +134,12 @@ npm test
 npm run dist:mac -- --x64
 npm run dist:mac -- --arm64
 npm run dist:win -- --x64
+npm run dist:linux
 ```
 
 建议在目标系统构建。桌面构建工作流支持手动运行或推送 `v*` 标签，产物保存为 Actions 附件，不自动发布 Release。安装包位于 `dist/`，名称自动包含版本、系统、架构及 Windows 包类型。
+
+Linux 构建在 Linux x64 上重新编译 Electron 原生依赖，输出 AppImage 和 deb；独立的 `Build Linux release packages` 工作流支持从指定标签构建并核验原生终端。完整发布要求见 [发布流程](docs/releasing.md)。
 
 桌面专项包括 `test:ui`、`test:vpn`、`test:sftp`、`test:forwarding`、`test:terminal-settings` 等，使用隔离数据，需要桌面会话及本机端口权限。更新文档截图运行 `npm run docs:screenshots`；从正式 SVG 重新生成平台图标运行 `npm run build:icons`。macOS 构建会校验深度严格签名；此检查不等于 Apple 公证。
 

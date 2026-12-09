@@ -29,20 +29,24 @@ Screenshots come from the current application and use fictional `example.com` co
 
 ## Install and download
 
-Current release: **v1.0.3** for Windows x64. macOS packages remain at **v1.0.2**.
+Current release: **v1.0.3**, with macOS, Windows and Linux packages.
 
 | System and processor | Package name |
 | --- | --- |
-| macOS Intel (x64) | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
-| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
+| macOS Intel (x64) | [Ternest-1.0.3-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-x64.dmg) |
+| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.3-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-arm64.dmg) |
 | Windows x64 installer | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
 | Windows x64 portable | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
+| Linux x64 AppImage | [Ternest-1.0.3-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.AppImage) |
+| Linux x64 Debian / Ubuntu | [Ternest-1.0.3-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.deb) |
 
-Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository. Linux packages are not currently provided.
+Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository.
 
 On macOS, open the DMG and drag the app to Applications. Current builds use ad-hoc signing and have no Apple Developer ID signing or notarization, so macOS may report an unverified developer. Verify the source and checksum before allowing the app in System Settings → Privacy & Security. A damaged-app warning requires checking file integrity and is distinct from developer verification.
 
 On Windows, use `Setup.exe` for the installation wizard or `Portable.exe` to run without installation. Current packages are unsigned. See the [verification record](docs/verification.md) for the limits of Apple Silicon and Windows hardware testing.
+
+Linux x64 packages include AppImage and deb. A graphical desktop and an available system keyring (GNOME Secret Service or KWallet) are required. Make the AppImage executable before running; FUSE 2 support is required. On Debian/Ubuntu use `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`. The app refuses plaintext fallback when secure storage is unavailable. VPN connections are not supported on Linux.
 
 ## Getting started
 
@@ -108,7 +112,7 @@ See [security](SECURITY.md), [data and privacy](PRIVACY.md), and the [verificati
 
 ## Run from source
 
-Use Node.js 24 LTS, npm, and a Windows or macOS desktop session.
+Use Node.js 24 LTS, npm, and a Windows, macOS or Linux desktop session. Linux requires an available system keyring.
 
 ```sh
 git clone https://github.com/F1nnCheung/Ternest.git
@@ -130,9 +134,12 @@ npm test
 npm run dist:mac -- --x64
 npm run dist:mac -- --arm64
 npm run dist:win -- --x64
+npm run dist:linux
 ```
 
 Building on the target operating system is recommended. The desktop build workflow runs manually or on `v*` tags, producing Actions artifacts without publishing a Release. Packages go to `dist/`; names include the version, system, architecture, and Windows package type automatically.
+
+Linux builds run on Linux x64, rebuild native modules for Electron and produce AppImage and deb packages. The separate `Build Linux release packages` workflow accepts a source tag and verifies the native terminal. See the [release procedure](docs/releasing.md) for the complete platform and documentation requirements.
 
 Desktop checks include `test:ui`, `test:vpn`, `test:sftp`, `test:forwarding`, and `test:terminal-settings`. They use isolated data and require a desktop session and local port access. Run `npm run docs:screenshots` to refresh documentation screenshots and `npm run build:icons` to regenerate platform icons from the official SVG. macOS builds verify deep strict code signatures; this does not constitute Apple notarization.
 

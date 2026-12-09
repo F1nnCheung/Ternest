@@ -14,7 +14,7 @@
 在 macOS 终端可用以下命令核对文件，替换为实际下载文件名：
 
 ```sh
-shasum -a 256 Ternest-1.0.2-macOS-arm64.dmg
+shasum -a 256 Ternest-1.0.3-macOS-arm64.dmg
 ```
 
 ## Windows 提示来源未知
@@ -25,6 +25,19 @@ PowerShell 可用以下命令核对文件：
 
 ```powershell
 Get-FileHash .\Ternest-1.0.3-Windows-x64-Setup.exe -Algorithm SHA256
+```
+
+## Linux 启动或系统安全存储不可用
+
+Linux 包需要 x64 图形桌面。AppImage 先赋予执行权限，并确认系统安装 FUSE 2 兼容库；Debian/Ubuntu 可优先使用 deb，让包管理器处理系统依赖。不要通过关闭 Chromium 沙盒来绕过系统安装问题。
+
+首次使用还需要已解锁的系统密钥环，例如 GNOME Secret Service 或 KWallet，以及正常的桌面 D-Bus 会话。只有 SSH 会话或没有密钥环的精简桌面可能无法初始化保险库；应用拒绝使用明文后备存储。Linux 暂不支持 VPN 连接。
+
+核对 Linux 安装包的校验值：
+
+```sh
+sha256sum Ternest-1.0.3-Linux-x64.AppImage
+sha256sum Ternest-1.0.3-Linux-x64.deb
 ```
 
 ## SSH 连接失败或提示指纹改变

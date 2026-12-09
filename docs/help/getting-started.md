@@ -4,17 +4,22 @@
 
 ## 选择安装包
 
-在网站的[下载页面](../../website/downloads.html)选择 macOS 或 Windows，点击下载按钮后，在弹窗中选择发布版本和安装类型，最后点击“下载安装包”。
+在网站的[下载页面](../../website/downloads.html)选择 macOS、Windows 或 Linux，点击下载按钮后，在弹窗中选择发布版本和安装类型，最后点击“下载安装包”。
 
 - macOS：打开苹果菜单 → 关于本机。显示“芯片 Apple M…”时选择 Apple Silicon；显示 Intel 处理器时选择 Intel。
 - Windows：选择 x64 安装版或免安装版。安装版通过向导设置安装位置；免安装版下载后直接运行。
+- Linux：选择 x64 AppImage 或 Debian 包。需要图形桌面和可用的 GNOME Secret Service / KWallet 系统密钥环。
 - 需要旧版时，可在下载弹窗切换发布版本，或进入下载页的历史版本区域。
 
-v1.0.3 本次提供 Windows x64 安装版和免安装版。macOS 请从历史版本中选择 v1.0.2；它尚不包含本手册中 v1.0.3 新增的 VPN 终端自动展开与收起、归档取消和分组选择交互。
+v1.0.3 已补齐三个系统的安装包。macOS 可按芯片选择 Intel 或 Apple Silicon；Linux 暂不支持 VPN 连接，其他系统差异见对应章节。
 
 ## 完成安装
 
 macOS 打开 DMG，把 Ternest 拖入“应用程序”，再从“应用程序”启动。Windows 安装版运行 Setup.exe 并跟随向导，免安装版直接打开 Portable.exe。
+
+Linux AppImage 下载后执行 `chmod +x Ternest-1.0.3-Linux-x64.AppImage`，再双击或从终端运行；需要系统提供 FUSE 2 支持。Debian/Ubuntu 可在下载目录运行 `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`，之后从应用菜单启动 Ternest。
+
+Linux 系统密钥环必须可用且已解锁。应用不会退回明文存储自动解锁凭据；如果提示本机安全存储不可用，先检查桌面会话、密钥环和 D-Bus 服务，详见常见问题。
 
 当前 macOS 包使用临时签名，未经 Apple 公证；Windows 包未签名，系统可能显示来源确认提示。请从本站链接的正式发布页下载，核对 SHA-256 校验文件。遇到“已损坏”或“无法验证开发者”，先阅读[安装排查](troubleshooting.md)，不要关闭系统的整体安全保护。
 

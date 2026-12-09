@@ -1,6 +1,6 @@
 # 产品介绍与下载网站
 
-网站源码位于 `website/`，包含产品首页、下载页和帮助中心。首页使用明亮底色、大号等宽 Ternest 字标、蓝色光标与真实软件截图；下载页只展示 macOS、Windows 两张系统卡片，点击后再选择版本和安装包类型。
+网站源码位于 `website/`，包含产品首页、下载页和帮助中心。首页使用明亮底色、大号等宽 Ternest 字标、蓝色光标与真实软件截图；下载页展示 macOS、Windows、Linux 三张系统卡片，点击后再选择版本和安装包类型。
 
 ## 构建与预览
 
@@ -13,13 +13,13 @@ Windows 可将第二行的 `python3` 换成 `py`。访问 `http://127.0.0.1:4173
 
 ## 版本与下载链接
 
-页面通过公开 GitHub API 读取 `F1nnCheung/Ternest` 仓库的正式 Release，排除草稿和预发布版本。首页、下载卡片和历史列表均使用同一个下载弹窗，默认最新版本，Mac 可选 Apple Silicon / Intel，Windows 可选安装版 / 免安装版。弹窗显示文件名和大小；未上传的类型禁用，切换版本立即清除旧下载地址。弹窗中可继续加载更早版本，失败可重试；历史列表保留相同入口。支持键盘选择、Escape 关闭和焦点返回。
+页面通过公开 GitHub API 读取 `F1nnCheung/Ternest` 仓库的正式 Release，排除草稿和预发布版本。首页、下载卡片和历史列表均使用同一个下载弹窗，默认最新版本，Mac 可选 Apple Silicon / Intel，Windows 可选安装版 / 免安装版，Linux 可选 AppImage / Debian 包。弹窗显示文件名和大小；未上传的类型禁用，切换版本立即清除旧下载地址。弹窗中可继续加载更早版本，失败可重试；历史列表保留相同入口。支持键盘选择、Escape 关闭和焦点返回。
 
 下载链接仅接受本仓库 GitHub Release 的附件地址；页面不会拼出并不存在的文件地址，也不会展示其他来源的附件。版本名和远端字段作为文本处理，不执行发布说明中的 HTML。读取失败时显示 GitHub 发布页入口和重试按钮。
 
-网站读取 GitHub 的公开正式 Release；首个正式版本为 `v1.0.0`。在 GitHub 发布 `.dmg`、`.exe` 附件后，网站刷新即可显示下载链接，无需修改页面。本地 `dist/` 内的文件不会自动公开。发布时同时附上 `SHA256SUMS.txt` 及更新说明；页面中的“发布说明”入口可用于查阅校验值。当前文件名识别规则与桌面打包配置一致：macOS 的 ARM 包名称包含 `arm64`；Windows 安装版名称包含 `Setup`。
+网站读取 GitHub 的公开正式 Release；首个正式版本为 `v1.0.0`。在 GitHub 发布 `.dmg`、`.exe`、`.AppImage`、`.deb` 附件后，网站刷新即可显示下载链接，无需修改页面。本地 `dist/` 内的文件不会自动公开。发布时同时附上 `SHA256SUMS.txt` 及更新说明；页面中的“发布说明”入口可用于查阅校验值。当前文件名识别规则与桌面打包配置一致：macOS 的 ARM 包名称包含 `arm64`；Windows 安装版名称包含 `Setup`；Linux 按扩展名识别包格式。
 
-v1.0.3 更新产品首页的 VPN 终端行为、SFTP 归档取消和阶段进度、已有主机分组选择说明。本次仅发布 Windows x64 安装包；下载页明确提示 macOS 使用 v1.0.2，并提供该版本的发布页入口，未提供的类型继续显示缺失状态，不生成虚构下载链接。
+v1.0.3 更新产品首页的 VPN 终端行为、SFTP 归档取消和阶段进度、已有主机分组选择说明，并补齐 Mac 和 Linux 下载入口。Linux 卡片说明 x64、AppImage 与 Debian 包，弹窗说明系统密钥环要求与 VPN 平台限制。旧版本未提供的类型继续显示缺失状态，不生成虚构下载链接。
 
 安装包统一采用 `Ternest-版本号-系统-架构` 命名，例如 `Ternest-1.0.0-macOS-x64.dmg`（Intel）、`Ternest-1.0.0-macOS-arm64.dmg`（Apple Silicon）。Windows 进一步区分 `Ternest-1.0.0-Windows-x64-Setup.exe`（安装版）和 `Ternest-1.0.0-Windows-x64-Portable.exe`（免安装版）。以后版本与架构由构建配置自动填入。
 

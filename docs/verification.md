@@ -1,5 +1,15 @@
 # 验证说明
 
+## v1.0.3 macOS 与 Linux 补包
+
+补包保留原 `v1.0.3` 标签及其提交 `76c55a147b902003ab9b77d94c6bd6eabf9d6e84`，不移动已发布标签，原 Windows 两个附件不变。Mac 和 Linux 使用该标签的应用源码；后续主分支仅维护 Linux 打包工具、发布规范、官网及文档。统一 `SHA256SUMS.txt` 覆盖六个安装包。
+
+macOS Intel 和 Apple Silicon DMG 均重新构建，镜像完整性、只读挂载后的深度严格签名、架构、应用版本及包内 53 个源码和资源文件与标签逐项一致性通过。两包仍为 ad-hoc 签名，未经 Developer ID 签名和 Apple 公证；未在 Apple Silicon 实机完成安装启动。
+
+Linux 通过 [Ubuntu 24.04 x64 构建任务](https://github.com/F1nnCheung/Ternest/actions/runs/48227337359)从原标签生成 AppImage 和 deb，打包工具提交为 `716eda441a8f2a9854e72c212109b6acc52a91f0`，为 Electron 重新编译原生依赖。源码测试、两个包的归档解包、x64 ELF 架构、deb 的版本与架构字段、包内应用源码一致性，以及用包内 Electron 实际加载 node-pty 并启动临时 Shell 输出标记均通过。该检查不等于完整桌面安装验证；不同 Linux 发行版、桌面和系统密钥环组合仍需实机验证。Linux 要求图形桌面、可用系统密钥环，AppImage 需 FUSE 2，暂不支持 VPN 连接。
+
+官网与使用手册新增三平台下载、Linux 两种包格式、密钥环要求及 VPN 平台限制。下载回归使用模拟 Release，不下载真实安装包；正式补齐后另核验公开附件大小、SHA-256 和实际下载入口。下方 Windows 首发记录是补包前的历史范围。
+
 ## v1.0.3 Windows 发布
 
 本次发布 Windows x64 安装版和免安装版，版本号及锁文件统一为 `1.0.3`；macOS 安装包仍为 v1.0.2。正式文件的 SHA-256 以本次 Release 附件 `SHA256SUMS.txt` 为准。
