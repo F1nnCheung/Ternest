@@ -282,7 +282,7 @@ async function main() {
       const snapshot = { event: 'vpn', id: record.id, protocol: 'ovpn', state: 'disconnected', active: false, output: '', error: '', ...patch };
       await page.evaluate(value => { window.vpnTestSnapshot = value; }, snapshot);
       await app.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].webContents.send('ternest:event', value), snapshot);
-      if (snapshot.active) await expect(page.locator('.vpn-hero')).toHaveAttribute('data-vpn-state', snapshot.state);
+      if (snapshot.active || (snapshot.state === 'error' || snapshot.error) && await page.evaluate(id => Boolean(record('vpn', id)), snapshot.id)) await expect(page.locator('.vpn-hero')).toHaveAttribute('data-vpn-state', snapshot.state);
       else await expect(page.locator('.vpn-hero')).toHaveCount(0);
     }
     if (process.platform === 'darwin') {
@@ -293,7 +293,7 @@ async function main() {
       await expect(page.locator('#modal-input')).toHaveAttribute('type', 'password');
       await expect(page.locator('#modal-input')).toBeFocused();
       await checkPasswordField(page, '#modal-input');
-      await expect(page.locator('#vpn-console-panel')).toBeHidden();
+      await expect(page.locator('#vpn-console-panel')).toBeVisible();
       await page.locator('#modal-input').fill('LOCAL_ADMIN_DIALOG_FIXTURE');
       await page.locator('dialog [value=accept]').click();
       await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.password)).toBe('LOCAL_ADMIN_DIALOG_FIXTURE');
@@ -322,21 +322,40 @@ async function main() {
     }
     await connectionEvent({ state: 'connecting', active: true, output: 'Administrator password: ' });
     await expect(page.locator('#vpn-connection-state')).toHaveText('正在连接 / 等待授权');
-    await expect(page.locator('#vpn-console-panel')).toBeHidden();
-    await expect(page.locator('.vpn-hero [data-vpn-action=console]')).toHaveAttribute('aria-expanded', 'false');
-    expect((await page.locator('.vpn-hero').boundingBox()).height).toBeLessThan(180);
-    await page.locator('[data-vpn-action=console]').click();
     await expect(page.locator('#vpn-console-panel')).toBeVisible();
+    await expect(page.locator('.vpn-hero [data-vpn-action=console]')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('.vpn-hero [data-vpn-action=console]')).toBeDisabled();
+    await page.locator('#vpn-terminal .xterm-helper-textarea').focus();
     await expect(page.locator('#vpn-terminal .xterm-helper-textarea')).toBeFocused();
     expect(await page.locator('.vpn-hero #vpn-console-panel').count()).toBe(1);
     await page.evaluate(() => { window.vpnTestTerminal = vpnTerminal; });
     await connectionEvent({ state: 'connected', active: true, data: 'Tunnel ready\r\n', output: 'Tunnel ready\r\n' });
     expect(await page.evaluate(() => vpnTerminal === window.vpnTestTerminal)).toBe(true);
-    await expect(page.locator('#vpn-terminal .xterm-helper-textarea')).toBeFocused();
-    await page.locator('[data-vpn-action=console]').click(); await expect(page.locator('#vpn-console-panel')).toBeHidden();
+    await expect(page.locator('#vpn-console-panel')).toBeHidden();
+    await expect(page.locator('.vpn-hero [data-vpn-action=console]')).toBeEnabled();
+    await expect(page.locator('.vpn-hero [data-vpn-action=console]')).toBeFocused();
     await expect(page.locator('#vpn-connection-state')).toHaveText('已连接');
+    expect((await page.locator('.vpn-hero').boundingBox()).height).toBeLessThan(180);
     await page.locator('[data-vpn-action=console]').click(); await expect(page.locator('#vpn-console-panel')).toBeVisible();
     expect(await page.evaluate(() => vpnTerminal === window.vpnTestTerminal)).toBe(true);
+    await connectionEvent({ state: 'connected', active: true, data: 'Keepalive\r\n', output: 'Tunnel ready\r\nKeepalive\r\n' });
+    await expect(page.locator('#vpn-console-panel')).toBeVisible();
+    await connectionEvent({ state: 'connecting', active: true, output: 'Reconnecting\r\n' });
+    await expect(page.locator('#vpn-console-panel')).toBeVisible();
+    await connectionEvent({ state: 'error', output: 'AUTH_FAILED\r\n', data: 'AUTH_FAILED\r\n', error: 'VPN 认证失败，请检查凭据' });
+    await expect(page.locator('#vpn-console-panel')).toBeVisible();
+    await expect(page.locator('#vpn-error')).toContainText('VPN 认证失败');
+    await expect(page.locator('.vpn-hero [data-vpn-action=connect]')).toBeEnabled();
+    expect(await page.evaluate(() => vpnTerminal === window.vpnTestTerminal)).toBe(true);
+    await expect.poll(() => page.evaluate(() => {
+      const buffer = vpnTerminal.buffer.active;
+      return Array.from({ length: buffer.length }, (_value, index) => buffer.getLine(index).translateToString()).join('\n');
+    })).toContain('AUTH_FAILED');
+    await connectionEvent({ state: 'connecting', active: true });
+    await expect(page.locator('#vpn-console-panel')).toBeVisible();
+    await connectionEvent({ state: 'connected', active: true });
+    await expect(page.locator('#vpn-console-panel')).toBeHidden();
+    await page.locator('[data-vpn-action=console]').click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.evaluate(() => { content.scrollTop = 0; });
@@ -351,6 +370,7 @@ async function main() {
     await connectionEvent({ id: wireguard.id, protocol: 'wireguard', state: 'error', active: true, error: 'VPN 清理失败，请重试断开并检查授权终端' });
     await expect(page.locator('.vpn-hero [data-vpn-action=disconnect]')).toHaveText('重试断开');
     await expect(page.locator('#vpn-error')).toContainText('清理失败');
+    await expect(page.locator('#vpn-console-panel')).toBeVisible();
     await page.evaluate(() => window.ternestTheme.set('dark'));
     await page.screenshot({ path: path.join(__dirname, '../artifacts/vpn-error-dark.png'), scale: 'css' });
     await page.evaluate(() => window.ternestI18n.set('en'));
@@ -383,7 +403,7 @@ async function main() {
     await connectionEvent({ state: 'error', error: 'VPN 进程已退出，请检查授权终端和网络状态' });
     await expect(page.locator('.empty')).toBeVisible();
     expect(errors).toEqual([]);
-    console.log(JSON.stringify({ result: 'passed', checks: ['shared toolbar, full empty state, searchable keyboard-selected list and inspector', 'staged import saves only on submit and cancel leaves no profile', 'manual account and WireGuard fields save canonical encrypted profiles; raw text shares validation', 'manual cancel creates no record; invalid and locked saves are rejected; lock clears draft secrets', 'manual protocol changes, English, light/dark themes and narrow text form preserve input', 'optional encrypted password, clear and blank-preserve semantics', 'password and private material absent from public state', 'WireGuard omits account fields', 'card exists only during active connection, hides after disconnect, exit and deleting all profiles', 'password dialog restored with system helper controls hidden by default', 'administrator password submit, retry, cancel, lock clearing and English modal', 'terminal instance, buffer and focus retained through state and visibility changes', 'cleanup failures, protocol-specific status, bilingual modal, themes and 740px layout'], limitation: 'Connection events are simulated; no real VPN or administrator elevation' }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['shared toolbar, full empty state, searchable keyboard-selected list and inspector', 'staged import saves only on submit and cancel leaves no profile', 'manual account and WireGuard fields save canonical encrypted profiles; raw text shares validation', 'manual cancel creates no record; invalid and locked saves are rejected; lock clears draft secrets', 'manual protocol changes, English, light/dark themes and narrow text form preserve input', 'optional encrypted password, clear and blank-preserve semantics', 'password and private material absent from public state', 'WireGuard omits account fields', 'card remains after failure and hides after clean disconnect and deleting all profiles', 'connecting keeps console expanded, success collapses it, failure preserves terminal output', 'password dialog restored with system helper controls hidden by default', 'administrator password submit, retry, cancel, lock clearing and English modal', 'terminal instance and buffer retained; success returns focus to console toggle', 'cleanup failures, protocol-specific status, bilingual modal, themes and 740px layout'], limitation: 'Connection events are simulated; no real VPN or administrator elevation' }, null, 2));
   } finally { if (app) await app.close(); await fs.rm(root, { recursive: true, force: true }); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

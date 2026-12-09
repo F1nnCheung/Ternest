@@ -29,14 +29,14 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 
 ## 安装与下载
 
-当前版本：**v1.0.2**。
+当前版本：**v1.0.3**（Windows x64）；macOS 安装包仍为 **v1.0.2**。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
 | macOS Intel（x64） | [Ternest-1.0.2-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-x64.dmg) |
 | macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.2-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-macOS-arm64.dmg) |
-| Windows x64 安装版 | [Ternest-1.0.2-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Setup.exe) |
-| Windows x64 免安装版 | [Ternest-1.0.2-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.2/Ternest-1.0.2-Windows-x64-Portable.exe) |
+| Windows x64 安装版 | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
+| Windows x64 免安装版 | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
 
 从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包，Linux 暂未提供安装包。
 

@@ -78,6 +78,37 @@ test('macOS helper controls expose approval and removal only in eligible states'
   assert.match(html, /data-vpn-action="helper" disabled/);
 });
 
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform} VPN console follows connecting, connected and failed states`, () => {
+    const page = renderer(platform, 'zh-CN');
+    page.context.record = (_type, id) => id === 'test' ? { id, value: { name: 'Example VPN', endpoints: ['vpn.example.com:1194'] } } : null;
+    function update(connection) {
+      page.context.connection = { id: 'test', protocol: 'ovpn', active: true, output: '', error: '', ...connection };
+      vm.runInContext('updateVpnConnection(connection)', page.context);
+      return vm.runInContext('vpnConsoleOpen', page.context);
+    }
+    assert.equal(update({ state: 'connecting' }), true);
+    assert.match(vm.runInContext('vpnConnectionCard()', page.context), /id="vpn-console-panel"[^>]*>\s*<header>/);
+    assert.equal(update({ state: 'connecting', output: 'Waiting for authorization' }), true);
+    assert.equal(update({ state: 'connected' }), false);
+    vm.runInContext('vpnConsoleOpen = true', page.context);
+    assert.equal(update({ state: 'connected', output: 'Tunnel ready' }), true);
+    assert.equal(update({ state: 'connecting' }), true);
+    assert.equal(update({ state: 'connected' }), false);
+    assert.equal(update({ state: 'error', active: false, error: 'VPN 认证失败，请检查凭据' }), true);
+    const failureCard = vm.runInContext('vpnConnectionCard()', page.context);
+    assert.match(failureCard, /class="vpn-hero"/);
+    assert.match(failureCard, /VPN 认证失败/);
+    assert.match(failureCard, /id="vpn-console-panel"[^>]*>\s*<header>/);
+    assert.equal(update({ state: 'disconnected', active: false, error: 'VPN 认证失败，请检查凭据' }), true);
+    assert.match(vm.runInContext('vpnConnectionCard()', page.context), /class="vpn-hero"/);
+    assert.equal(update({ state: 'disconnected', active: false }), false);
+    assert.equal(vm.runInContext('vpnConnectionCard()', page.context), '');
+    update({ id: 'deleted-profile', state: 'error', active: false, error: 'Failed' });
+    assert.equal(vm.runInContext('vpnConnectionCard()', page.context), '');
+  });
+}
+
 function nativeContext(platform, language) {
   const messages = {};
   const electron = {

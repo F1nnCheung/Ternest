@@ -12,6 +12,12 @@ let vpnConsoleOpen = false;
 let vpnConsoleElement;
 let vpnAuthorizationDialog;
 
+function updateVpnConnection(connection) {
+  if (connection.state === 'connecting' || connection.state === 'error' || connection.error) vpnConsoleOpen = true;
+  else if (!connection.active || connection.state === 'connected' && (vpnConnection.state !== 'connected' || vpnConnection.id !== connection.id)) vpnConsoleOpen = false;
+  vpnConnection = connection;
+}
+
 function syncVpnAuthorization() {
   const token = window.ternest.platform === 'darwin' && !window.ternest.macVpnSystemHelper && vpnConnection.active && vpnConnection.authorization?.token;
   if (vpnAuthorizationDialog && token !== vpnAuthorizationDialog.token) {
@@ -27,8 +33,7 @@ function syncVpnAuthorization() {
     try {
       const connection = await call('vpnAuthorize', { token, ...(result.accepted ? { password: result.value } : { cancel: true }) });
       if (vpnConnection.authorization?.token === token) {
-        vpnConnection = connection;
-        if (!connection.active) vpnConsoleOpen = false;
+        updateVpnConnection(connection);
         if (state.view === 'vpn' && !vpnDraft) renderVpnContents();
       }
     } catch (error) { if (state.status?.unlocked) toast(error.message); }
@@ -90,7 +95,7 @@ function vpnInspector(item) {
 }
 function vpnConnectionCard() {
   const profile = vpnActiveProfile();
-  if (!vpnConnection.active) return '';
+  if (!vpnConnection.active && !(profile && (vpnConnection.state === 'error' || vpnConnection.error))) return '';
   return `<section class="vpn-hero" aria-label="${t('VPN 连接状态')}" data-vpn-state="${vpnStateClass(vpnConnection.state)}"><div class="vpn-hero-status"><div class="vpn-connection-meta"><span class="vpn-kicker">${t('当前连接')}</span><span class="mono">${escape(profile?.value.endpoints[0] || vpnProtocolLabel(vpnConnection.protocol))}</span></div><div class="vpn-connection-identity" role="status" aria-live="polite"><h3 id="vpn-connection-state" class="vpn-status-chip vpn-status-chip-large ${vpnStateClass(vpnConnection.state)}">${vpnStateLabel(vpnConnection.state)}</h3><span id="vpn-active-profile">${escape(profile?.value.name || '')}</span></div><p id="vpn-state-description">${t(vpnConnection.protocol === 'wireguard' && vpnConnection.state === 'connected' ? '本机隧道已启用，尚未确认服务器握手' : vpnConnection.state === 'connecting' ? vpnPlatformCopy().connecting : vpnConnection.state === 'disconnecting' ? '正在等待引擎恢复网络设置' : vpnConnection.state === 'connected' ? '隧道已建立，连接正在运行' : '请检查错误提示及授权终端输出')}</p></div><div class="vpn-card-actions">${profile ? vpnConnectButton(profile) : ''}<button class="button" data-vpn-action="console" aria-expanded="${vpnConsoleOpen}" aria-controls="vpn-console-panel">${icon('terminal')}${t(vpnConsoleOpen ? '收起授权终端' : '打开授权终端')}</button></div><p id="vpn-error" class="vpn-inline-error" role="alert" ${vpnConnection.error || vpnActionError ? '' : 'hidden'}>${escape(t(vpnConnection.error || vpnActionError || ''))}</p><section id="vpn-console-panel" class="vpn-console vpn-card-console" ${vpnConsoleOpen ? '' : 'hidden'}><header><h3>${t('授权终端')}</h3><span id="vpn-console-state" class="vpn-status-chip ${vpnStateClass(vpnConnection.state)}">${vpnStateLabel(vpnConnection.state)}</span></header><p>${t(vpnPlatformCopy().console)}</p><div id="vpn-terminal-mount"></div></section></section>`;
 }
 function attachVpnTerminal() {
@@ -134,7 +139,13 @@ function renderVpnContents() {
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) { event.preventDefault(); select(profiles[Math.max(0, Math.min(profiles.length - 1, index + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0)))].id); }
     };
   }
-  attachVpnTerminal(); if (focusedTerminal && vpnConsoleOpen) vpnTerminal?.focus();
+  attachVpnTerminal();
+  const consoleButton = $('.vpn-hero [data-vpn-action="console"]');
+  if (consoleButton) consoleButton.disabled = vpnConnection.state === 'connecting';
+  if (focusedTerminal) {
+    if (vpnConsoleOpen) vpnTerminal?.focus();
+    else consoleButton?.focus({ preventScroll: true });
+  }
 }
 function renderVpn() {
   setHeading(t('连接工具'), vpnDraft ? t(vpnDraft.manual ? '手动添加 VPN' : vpnDraft.id ? '编辑配置' : '保存 VPN 配置') : 'VPN', !vpnDraft, Boolean(vpnDraft));
@@ -144,7 +155,7 @@ function renderVpn() {
   const eventVersion = vpnEventVersion;
   call('vpnStatus').then(({ runtimes, connection }) => {
     if (version !== vpnRenderVersion || state.view !== 'vpn' || !state.status?.unlocked || vpnDraft) return;
-    if (eventVersion === vpnEventVersion) vpnConnection = connection;
+    if (eventVersion === vpnEventVersion) updateVpnConnection(connection);
     syncVpnAuthorization();
     updateVpnStatus(runtimes);
   }).catch(error => { vpnActionError = error.message; if (state.view === 'vpn' && state.status?.unlocked && !vpnDraft) renderVpnContents(); });
@@ -237,6 +248,7 @@ document.addEventListener('click', event => {
   if (!button || button.disabled || !state.status?.unlocked) return;
   const action = button.dataset.vpnAction;
   if (action === 'console') {
+    if (vpnConnection.state === 'connecting') { vpnTerminal?.focus(); return; }
     vpnConsoleOpen = !vpnConsoleOpen;
     const panel = $('#vpn-console-panel'); panel.hidden = !vpnConsoleOpen;
     button.setAttribute('aria-expanded', String(vpnConsoleOpen)); button.innerHTML = `${icon('terminal')}${t(vpnConsoleOpen ? '收起授权终端' : '打开授权终端')}`;
@@ -256,8 +268,8 @@ document.addEventListener('click', event => {
     } else if (action === 'setup') await call('vpnRuntimeHelp', { protocol: button.dataset.protocol });
     else if (action === 'connect') {
       const result = await call('vpnConnect', { id: button.dataset.id });
-      if (!result.canceled) { vpnConnection = result; vpnSelectedProfile = button.dataset.id; syncVpnAuthorization(); }
-    } else if (action === 'disconnect') vpnConnection = await call('vpnDisconnect');
+      if (!result.canceled) { updateVpnConnection(result); vpnSelectedProfile = button.dataset.id; syncVpnAuthorization(); }
+    } else if (action === 'disconnect') updateVpnConnection(await call('vpnDisconnect'));
     else if (action === 'remove' && (await modal({ title: t('删除 VPN 配置？'), body: t('删除会同步到其他设备'), accept: t('删除') })).accepted) state.status = await call('remove', { type: 'vpn', id: button.dataset.id });
   })().catch(error => { vpnActionError = error.message; toast(error.message); }).finally(() => { if (state.view === 'vpn' && state.status?.unlocked) renderVpn(); });
 });
@@ -270,11 +282,10 @@ window.ternest.subscribe(message => {
   const previousActive = vpnConnection.active;
   const previousError = vpnConnection.error;
   if (previousId !== message.id || vpnConnection.state !== message.state) vpnActionError = '';
-  vpnConnection = message;
+  updateVpnConnection(message);
   syncVpnAuthorization();
-  if (!message.active) vpnConsoleOpen = false;
   if (!state.status?.unlocked) return;
-  if (previousId !== message.id || !previousActive && message.active) { vpnConsoleOpen = false; vpnTerminal?.reset(); vpnTerminal?.write(message.output || ''); }
+  if (previousId !== message.id || !previousActive && message.active) { vpnTerminal?.reset(); vpnTerminal?.write(message.output || ''); }
   else vpnTerminal?.write(message.data || '');
   if (state.view === 'vpn' && !vpnDraft && (previousId !== message.id || previousState !== message.state || previousActive !== message.active || previousError !== message.error || !$('.vpn-hero'))) renderVpnContents();
 });
