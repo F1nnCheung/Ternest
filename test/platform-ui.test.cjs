@@ -12,12 +12,13 @@ function renderer(platform, language) {
   const inputs = new Map();
   const support = { insertAdjacentHTML() {} };
   const content = { innerHTML: '', querySelectorAll: () => [] };
+  const subscribers = [];
   const context = vm.createContext({
     state: { query: '', view: 'vpn', status: { unlocked: true, preferences: new Preferences('').value }, sessions: new Map() },
     content, records: () => [], record: () => null, icon: () => '', escape: value => String(value),
     modal: () => { modals++; return new Promise(() => {}); }, closeModal: null,
     localStorage: { getItem: () => language, setItem() {} }, Event: class {},
-    window: { ternest: { platform, subscribe() {} }, addEventListener() {}, dispatchEvent() {} },
+    window: { ternest: { platform, subscribe(listener) { subscribers.push(listener); } }, addEventListener() {}, dispatchEvent() {} },
     document: { documentElement: {}, activeElement: null, addEventListener() {}, getElementById(id) {
       if (!settings.includes(`id="${id}"`)) return null;
       if (!inputs.has(id)) inputs.set(id, {});
@@ -28,8 +29,40 @@ function renderer(platform, language) {
   vm.runInContext(fs.readFileSync('ui/i18n.js', 'utf8'), context);
   context.t = context.window.t;
   for (const filename of ['ui/terminal-settings.js', 'ui/vpn.js']) vm.runInContext(fs.readFileSync(filename, 'utf8'), context);
-  return { context, content, settings: () => settings, modals: () => modals };
+  return { context, content, subscribers, settings: () => settings, modals: () => modals };
 }
+
+test('VPN terminal queued resize cannot touch a locked, replaced or detached console', () => {
+  const page = renderer('darwin', 'zh-CN');
+  const frames = [];
+  let fitted = 0;
+  let resized = 0;
+  let disposed = 0;
+  page.context.requestAnimationFrame = callback => frames.push(callback);
+  page.context.window.ternest.vpnResize = () => resized++;
+  const originalSelector = page.context.$;
+  page.context.$ = selector => selector === '#vpn-terminal-mount' ? { append() {} } : originalSelector(selector);
+  page.context.terminalFixture = { cols: 80, rows: 24, dispose() { disposed++; } };
+  page.context.elementFixture = { isConnected: true };
+  page.context.fitFixture = { fit() { fitted++; } };
+  const attach = () => vm.runInContext('vpnTerminal = terminalFixture; vpnConsoleElement = elementFixture; vpnFit = fitFixture; vpnConsoleOpen = true; attachVpnTerminal();', page.context);
+  attach();
+  frames.shift()();
+  assert.equal(fitted, 1); assert.equal(resized, 1);
+  attach();
+  page.subscribers.forEach(listener => listener({ event: 'locked' }));
+  assert.equal(disposed, 1);
+  assert.doesNotThrow(() => frames.shift()());
+  assert.equal(fitted, 1); assert.equal(resized, 1);
+  attach();
+  vm.runInContext('vpnTerminal = { cols: 100, rows: 30 }; vpnConsoleElement = { isConnected: true };', page.context);
+  frames.shift()();
+  assert.equal(fitted, 1); assert.equal(resized, 1);
+  attach();
+  page.context.elementFixture.isConnected = false;
+  frames.shift()();
+  assert.equal(fitted, 1); assert.equal(resized, 1);
+});
 
 for (const platform of ['darwin', 'win32']) {
   for (const language of ['zh-CN', 'en']) {

@@ -109,7 +109,15 @@ function attachVpnTerminal() {
     vpnTerminal.write(vpnConnection.output || '');
     vpnTerminal.onData(data => { if (state.status?.unlocked) window.ternest.vpnInput(data); });
   } else mount.append(vpnConsoleElement);
-  if (vpnConsoleOpen) requestAnimationFrame(() => { if (vpnConsoleElement.isConnected && vpnConsoleOpen) { vpnFit.fit(); window.ternest.vpnResize(vpnTerminal.cols, vpnTerminal.rows); } });
+  if (vpnConsoleOpen) {
+    const terminal = vpnTerminal;
+    const element = vpnConsoleElement;
+    const fit = vpnFit;
+    requestAnimationFrame(() => {
+      if (vpnTerminal !== terminal || vpnConsoleElement !== element || !element?.isConnected || !vpnConsoleOpen || !state.status?.unlocked || state.view !== 'vpn') return;
+      fit.fit(); window.ternest.vpnResize(terminal.cols, terminal.rows);
+    });
+  }
 }
 function updateVpnStatus(runtimes) {
   vpnEngines = runtimes;
