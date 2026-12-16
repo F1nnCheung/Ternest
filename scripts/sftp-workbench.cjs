@@ -55,7 +55,14 @@ async function main() {
       const input = search.locator('input');
       await expect(search).toHaveCSS('width', '28px');
       await expect(pane.locator('.file-filterbar')).toHaveCount(0);
-      expect(await pane.evaluate(element => Math.abs(element.querySelector('.file-table-wrap').getBoundingClientRect().top - element.querySelector('.file-pathbar').getBoundingClientRect().bottom))).toBeLessThanOrEqual(1);
+      expect(await pane.evaluate(element => {
+        const pathbar = element.querySelector('.file-pathbar');
+        const drives = element.querySelector('.file-drives');
+        // Windows runners may expose several drives, adding the intended disk
+        // selector between the path bar and file list.
+        if (drives && Math.abs(drives.getBoundingClientRect().top - pathbar.getBoundingClientRect().bottom) > 1) return Infinity;
+        return Math.abs(element.querySelector('.file-table-wrap').getBoundingClientRect().top - (drives || pathbar).getBoundingClientRect().bottom);
+      })).toBeLessThanOrEqual(1);
       await expect(pane.locator('.file-selection-actions')).toBeHidden();
       const buttonStyle = await pane.locator('[data-file-action=mkdir]').evaluate(element => {
         const style = getComputedStyle(element);

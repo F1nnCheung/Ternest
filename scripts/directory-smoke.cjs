@@ -32,7 +32,10 @@ async function main() {
     await expect(page.locator('#local-terminal-action')).toHaveCount(0);
     expect(await page.locator('#lock-button').evaluate(element => element.parentElement.id)).toBe('workspace-tabbar');
     expect(await page.locator('#lock-button').evaluate(element => element.previousElementSibling.id)).toBe('local-terminal-button');
-    expect(await page.locator('.search').evaluate(element => element.getBoundingClientRect().left - element.closest('.topbar').getBoundingClientRect().left)).toBe(24);
+    expect(await page.locator('.search').evaluate(element => {
+      const topbar = element.closest('.topbar');
+      return Math.abs(element.getBoundingClientRect().left - topbar.getBoundingClientRect().left - parseFloat(getComputedStyle(topbar).paddingLeft));
+    })).toBeLessThanOrEqual(1);
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await page.getByRole('button', { name: '信任并连接', exact: true }).click();
     await expect(page.locator('.terminal-status')).toContainText('SSH 连接已建立');
@@ -92,17 +95,17 @@ async function main() {
     await expect(page.locator('.terminal-status')).toContainText('SSH 连接已建立');
     const second = await page.evaluate(() => state.activeSession);
     await call('disconnect', { id: second });
+    await expect(page.locator(`#workspace-tabs [data-action=session][data-id="${second}"]`)).toHaveCount(0);
     await page.locator(`#workspace-tabs [data-action=session][data-id="${first}"]`).click();
     await page.locator('[data-action=open-sftp]').click();
     await page.locator(`#workspace-tabs [data-action=close-session][data-id="${first}"]`).click();
     await expect(page.locator('#hosts-tab')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.sidebar')).toBeVisible();
-    await page.locator(`#workspace-tabs [data-action=close-session][data-id="${second}"]`).click();
     await expect(page.locator('#workspace-tabs [data-action=session]')).toHaveCount(0);
     expect(errors).toEqual([]);
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../artifacts/hosts-compact.png'), scale: 'css' });
-    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH Bash directory to SFTP', 'SFTP directory to live terminal', 'quoted Unicode paths do not execute commands', 'failed cd keeps actual cwd', 'double-click retains old list and scroll until target loaded', 'switching to terminal waits for the selected directory to load', 'busy terminal defers cd until prompt', 'closing SFTP with only ended tabs returns to hosts', 'compact hosts header and shared tabbar buttons'] }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH Bash directory to SFTP', 'SFTP directory to live terminal', 'quoted Unicode paths do not execute commands', 'failed cd keeps actual cwd', 'double-click retains old list and scroll until target loaded', 'switching to terminal waits for the selected directory to load', 'busy terminal defers cd until prompt', 'disconnect removes its tab and closing the remaining SFTP session returns to hosts', 'compact hosts header and shared tabbar buttons'] }, null, 2));
   } finally { releaseListing?.(); if (app) await app.close(); await server.close(); await fs.rm(root, { recursive: true, force: true }); }
 }
 async function assertMissing(filename) { expect(await fs.access(filename).then(() => false, () => true)).toBe(true); }
