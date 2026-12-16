@@ -272,12 +272,26 @@ async function main() {
     await expect(page.locator('.vpn-table tbody tr')).toHaveCount(2);
     await page.evaluate(() => {
       const original = call;
+      // Connection events below are UI fixtures; installed host engines must not
+      // decide whether the simulated failed connection can be retried.
+      window.vpnTestRuntimes = {
+        ovpn: { supported: true, available: false },
+        wireguard: { supported: true, available: false }
+      };
       call = async (action, payload) => {
-        if (action === 'vpnStatus') { const result = await original(action, payload); return { ...result, connection: window.vpnTestSnapshot || result.connection }; }
+        if (action === 'vpnStatus') { const result = await original(action, payload); return { ...result, runtimes: window.vpnTestRuntimes, connection: window.vpnTestSnapshot || result.connection }; }
         if (action === 'vpnAuthorize') { window.vpnTestAuthorization = payload; return { ...window.vpnTestSnapshot, authorization: null, active: !payload.cancel, state: payload.cancel ? 'disconnected' : 'connecting' }; }
         return original(action, payload);
       };
+      renderVpn();
     });
+    await expect.poll(() => page.evaluate(() => vpnEngines?.ovpn?.available)).toBe(false);
+    await expect(page.locator(`tr[data-vpn-id="${record.id}"] [data-vpn-action=connect]`)).toBeDisabled();
+    await page.evaluate(() => {
+      window.vpnTestRuntimes.ovpn.available = true;
+      renderVpn();
+    });
+    await expect(page.locator(`tr[data-vpn-id="${record.id}"] [data-vpn-action=connect]`)).toBeEnabled();
     async function connectionEvent(patch) {
       const snapshot = { event: 'vpn', id: record.id, protocol: 'ovpn', state: 'disconnected', active: false, output: '', error: '', ...patch };
       await page.evaluate(value => { window.vpnTestSnapshot = value; }, snapshot);

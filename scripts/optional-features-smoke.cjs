@@ -152,7 +152,13 @@ async function main() {
     await fs.mkdir(path.resolve('artifacts'), { recursive: true });
     await page.screenshot({ path: path.resolve('artifacts/optional-settings.png'), scale: 'css' });
     await page.locator('#backup-enabled').check();
-    await page.locator('.sync-panel').screenshot({ path: path.resolve('docs/images/manual/sync.png'), scale: 'css' });
+    await expect.poll(() => call('status').then(status => status.preferences.backupEnabled)).toBe(true);
+    await expect(page.locator('#backup-interval')).toBeVisible();
+    // Backup status events can replace the panel while screenshot capture waits
+    // for fonts. Capture its page region without retaining the old DOM element.
+    const syncBounds = await page.locator('.sync-panel').boundingBox();
+    expect(syncBounds).not.toBeNull();
+    await page.screenshot({ path: path.resolve('docs/images/manual/sync.png'), clip: syncBounds, scale: 'css' });
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
     expect((await call('uninstallApplication')).canceled).toBe(true);
     expect(await fs.readFile(path.join(root, 'profile/vault/local.vault'), 'utf8')).toBeTruthy();
