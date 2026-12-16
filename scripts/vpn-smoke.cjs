@@ -56,15 +56,11 @@ async function main() {
     await expect(page.locator('.vpn-hero')).toHaveCount(0);
     await expect(page.locator('#vpn-terminal')).toHaveCount(0);
     async function checkAddButtons() {
-      const sizes = await page.locator('#vpn-manual-button, #new-button, .vpn-empty-actions .button').evaluateAll(buttons => buttons.map(button => {
-        const bounds = button.getBoundingClientRect();
-        return { width: bounds.width, height: bounds.height, top: bounds.top };
-      }));
-      expect(sizes).toHaveLength(4);
-      expect(new Set(sizes.map(bounds => bounds.width)).size).toBe(1);
-      expect(new Set(sizes.map(bounds => bounds.height)).size).toBe(1);
-      expect(sizes[0].top).toBe(sizes[1].top);
-      expect(sizes[2].top).toBe(sizes[3].top);
+      await expect.poll(() => page.locator('#vpn-manual-button, #new-button, .vpn-empty-actions .button').evaluateAll(buttons => {
+        const bounds = buttons.map(button => button.getBoundingClientRect());
+        return { widths: bounds.map(rect => rect.width), heights: bounds.map(rect => rect.height),
+          toolbarAligned: bounds[0]?.top === bounds[1]?.top, emptyAligned: bounds[2]?.top === bounds[3]?.top };
+      })).toEqual({ widths: [136, 136, 136, 136], heights: [36, 36, 36, 36], toolbarAligned: true, emptyAligned: true });
     }
     await checkAddButtons();
     await page.evaluate(() => window.ternestI18n.set('en'));
