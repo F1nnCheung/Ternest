@@ -1,6 +1,6 @@
 {
   "name": "ternest",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "ternestFeatures": {
     "macVpnSystemHelper": false
@@ -30,7 +30,9 @@
     "test:site": "node scripts/site-smoke.cjs",
     "test:e2e": "node scripts/smoke.cjs",
     "test:ssh": "node scripts/ssh-security.cjs",
+    "test:ssh-disconnect-tabs": "node scripts/ssh-disconnect-tabs.cjs",
     "test:sftp": "node scripts/sftp-smoke.cjs",
+    "test:sftp-openssh": "node scripts/sftp-openssh.cjs",
     "test:archives": "node scripts/archive-smoke.cjs",
     "test:vault-security": "node scripts/vault-security-smoke.cjs",
     "test:optional-features": "node scripts/optional-features-smoke.cjs",
@@ -45,10 +47,14 @@
     "test:workspace": "node scripts/workspace-smoke.cjs",
     "test:workbench": "node scripts/sftp-workbench.cjs",
     "test:sftp-conflicts": "node scripts/sftp-conflicts.cjs",
+    "test:sftp-folder-cancel": "node scripts/sftp-folder-cancel.cjs",
     "test:forwarding": "node scripts/forwarding-smoke.cjs",
     "test:settings": "node scripts/settings-smoke.cjs",
     "test:app-menu": "node scripts/app-menu-smoke.cjs",
+    "test:language": "node scripts/language-smoke.cjs",
     "test:terminal-settings": "node scripts/terminal-settings-smoke.cjs",
+    "test:terminal-files": "node scripts/terminal-files-smoke.cjs",
+    "test:terminal-layout": "node scripts/terminal-layout-smoke.cjs",
     "test:vpn": "node scripts/vpn-smoke.cjs",
     "test:directories": "node scripts/directory-smoke.cjs"
   },
@@ -56,7 +62,8 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "node-pty": "^1.1.0",
-    "ssh2": "^1.17.0"
+    "ssh2": "^1.17.0",
+    "zmodem.js": "0.1.10"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -75,6 +82,7 @@
       "node_modules/node-pty/prebuilds/**/*",
       "node_modules/node-pty/third_party/**/*",
       "lib/wireguard-session.sh",
+      "lib/openvpn-session.sh",
       "lib/windows-vpn-session.ps1"
     ],
     "files": [

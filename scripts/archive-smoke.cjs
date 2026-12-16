@@ -113,7 +113,7 @@ async function main() {
     await fs.mkdir(path.join(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.join(__dirname, '../artifacts/terminal-transfer.png'), scale: 'css' });
     releaseReads(); holdReads = null;
-    await expect(page.locator('#terminal-file-progress')).toBeHidden();
+    await expect(page.locator('#terminal-file-progress .file-transfer').filter({ hasText: 'large.bin' })).toHaveAttribute('data-state', 'completed');
     await expect.poll(() => page.evaluate(() => [...fileTransfers.values()].find(item => item.name === 'large.bin')?.state)).toBe('completed');
     await expect.poll(() => fs.readFile(path.join(root, 'large.bin')).then(data => data.length).catch(() => 0)).toBe(2 * 1024 * 1024);
     await page.locator('#workspace-mode [data-action=open-sftp]').click();
@@ -134,7 +134,7 @@ async function main() {
     await expect(page.locator('#terminal-file-progress')).toContainText('上传 upload-progress.bin');
     await expect(page.locator('#terminal-file-progress')).toContainText('2.0 MB');
     releaseWrites(); holdWrites = null;
-    await expect(page.locator('#terminal-file-progress')).toBeHidden();
+    await expect(page.locator('#terminal-file-progress .file-transfer').filter({ hasText: 'upload-progress.bin' })).toHaveAttribute('data-state', 'completed');
     expect((await fs.readFile(path.join(server.home, 'upload-progress.bin'))).equals(await fs.readFile(localFile))).toBe(true);
     await page.locator('#workspace-mode [data-action=open-sftp]').click();
     await remote.locator('.file-name').filter({ hasText: 'upload-progress.bin' }).click();
@@ -182,7 +182,7 @@ async function main() {
     await expect(remote.getByRole('button', { name: '压缩', exact: true })).toHaveCount(0);
     await expect(remote.getByRole('button', { name: '解压', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
-    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH ZIP creation and extraction', 'hidden files round trip', 'activity records show extraction, saving and cleanup progress', 'canceling while saving removes partial results and retains a canceled record', 'no archive or deletion status blocks above the file list', 'task status and directory refresh', 'upload and download remain visible after switching to terminal', '740px English progress and activity layout', 'local terminal hides another session’s progress', 'completed transfers hide terminal progress without losing SFTP history', 'missing tools hide toolbar and context menu actions', 'refresh detects supported formats and restricts format choices', 'failed tool detection hides archive actions'] }));
+    console.log(JSON.stringify({ result: 'passed', checks: ['real SSH ZIP creation and extraction', 'hidden files round trip', 'activity records show extraction, saving and cleanup progress', 'canceling while saving removes partial results and retains a canceled record', 'no archive or deletion status blocks above the file list', 'task status and directory refresh', 'upload and download remain visible after switching to terminal', '740px English progress and activity layout', 'local terminal hides another session’s progress', 'completed transfers retain terminal and SFTP history', 'missing tools hide toolbar and context menu actions', 'refresh detects supported formats and restricts format choices', 'failed tool detection hides archive actions'] }));
   } finally {
     releaseReads?.();
     releaseWrites?.();

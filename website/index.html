@@ -37,10 +37,10 @@
       <div class="platform-line"><span>为桌面上的真实工作而做</span><div><span>macOS Intel</span><span>Apple Silicon</span><span>Windows x64</span><span>Linux x64</span></div></div>
     </section>
     <section class="features wrap section-space" id="features" aria-labelledby="features-title">
-      <div class="section-intro"><p class="section-label">一张工作台</p><h2 id="features-title">从连接开始，<br>把事情做完。</h2><p>终端、文件和网络工具共用同一份连接资料。少一些来回切换，多一点对当前工作的专注。</p></div>
+      <div class="section-intro"><p class="section-label">一张工作台</p><h2 id="features-title">从连接开始，<br>把事情做完。</h2><p>终端、文件和网络工具共用同一份连接资料。支持中文和英文界面；尚未发布的 v1.0.4 候选版新增跟随系统语言，非中文环境默认英文；下载入口仍对应公开版本。</p></div>
       <dl class="feature-list">
-        <div><dt><span class="feature-symbol" aria-hidden="true">&gt;_</span>SSH 与本机终端</dt><dd>多会话页签，支持密码、私钥和 SSH Agent。主机可选择已有分组；首次连接核对服务器指纹，切换任务时保留会话。</dd></div>
-        <div><dt><span class="feature-symbol" aria-hidden="true">⇄</span>双栏 SFTP</dt><dd>本机与服务器并排浏览，支持拖拽、递归传输和删除，调用服务器已有工具压缩解压。归档任务可取消，保存与清理进度集中在底部操作记录。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">&gt;_</span>SSH 与本机终端</dt><dd>多会话页签，支持密码、私钥和 SSH Agent。主机可选择已有分组；首次连接核对服务器指纹，切换任务时保留会话。v1.0.4 开发版新增 60 秒网络恢复窗口，自动重连并校验续传 SFTP；超时关闭页签并取消任务，之后联网不自动恢复。终端支持 rz/sz 和拖拽上传。</dd></div>
+        <div><dt><span class="feature-symbol" aria-hidden="true">⇄</span>双栏 SFTP</dt><dd>本机与服务器并排浏览，支持拖拽、递归传输和删除，调用服务器已有工具压缩解压。归档任务可取消，保存与清理进度集中在底部操作记录。v1.0.4 开发版新增上传下载断点续传，以及同名文件夹替换和合并。</dd></div>
         <div><dt><span class="feature-symbol" aria-hidden="true">↳</span>端口转发与 VPN</dt><dd>保存本地或远程 TCP 转发规则，导入或手动录入 .ovpn、WireGuard 配置。VPN 连接中展开授权终端，成功后收起，失败时保留状态与输出。</dd></div>
         <div><dt><span class="feature-symbol" aria-hidden="true">{ }</span>密钥与命令片段</dt><dd>集中管理常用私钥与多行命令。查看密钥指纹、主机关联和命令内容，再执行下一步。</dd></div>
       </dl>

@@ -11,7 +11,15 @@ let startingFileJobs = 0;
 const activeFileJobs = new Set();
 const startingFileJobMap = new Map();
 const fileBatchTransfers = new Map();
+const fileTransferJobs = new Map();
 let fileConflictQueue = Promise.resolve();
+let fileRecordResizeObserver;
+
+function sizeFileRecords(element) {
+  const rows = [...element.children].filter(node => node.classList.contains('file-transfer')).slice(0, 3);
+  element.style.maxHeight = rows.length ? `${rows.reduce((height, row) => height + row.getBoundingClientRect().height, 0)}px` : '';
+  fitActiveTerminal();
+}
 function enqueueFileJobs(id, side, sources, destination) {
   if (!destination) throw new Error(t('请先打开目标文件夹'));
   if (sources.length + fileJobs.length + startingFileJobs > 5000) throw new Error(t('等待传输的项目过多'));
@@ -23,12 +31,14 @@ function enqueueFileJobs(id, side, sources, destination) {
     fileTransfers.set(jobId, { transferId: jobId, sessionId: id, recordOrder: ++fileRecordSequence, direction: side === 'local' ? 'upload' : 'download', name: source.split(/[\\/]/).filter(Boolean).at(-1), state: 'queued', bytes: 0, total: 0 });
   }
   fileView(id).transfersOpen = true;
-  if (state.view === 'sftp' && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+  if (['sftp', 'terminal'].includes(state.view) && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
   renderFileTransfers(); drainFileJobs();
 }
 function drainFileJobs() {
   while (state.status?.unlocked && fileJobs.length && startingFileJobs + activeFileJobs.size < 3) {
-    const job = fileJobs.shift();
+    const position = fileJobs.findIndex(job => { const session = state.sessions.get(job.id); return session?.connected && !session.restoringTransfers; });
+    if (position < 0) break;
+    const [job] = fileJobs.splice(position, 1);
     startingFileJobs++; startingFileJobMap.set(job.jobId, job);
     runFileJob(job).then(async result => {
       if (result.skipped || result.canceled) {
@@ -40,7 +50,7 @@ function drainFileJobs() {
       const progress = fileTransfers.get(result.transferId);
       if (!progress || progress.state === 'running') { activeFileJobs.add(result.transferId); fileBatchTransfers.set(result.transferId, { id: job.id, batchId: job.batchId }); }
     }).catch(error => {
-      if (!state.status?.unlocked && !job.canceled) fileJobs.unshift(job);
+      if ((!state.status?.unlocked || state.sessions.get(job.id)?.reconnecting) && !job.canceled) fileJobs.unshift(job);
       else {
         fileTransfers.set(job.jobId, { ...fileTransfers.get(job.jobId), state: job.canceled ? 'canceled' : 'failed', error: error.message });
         if (!job.canceled && state.status?.unlocked) toast(error.message);
@@ -58,28 +68,42 @@ async function stopFileBatch(batchId) {
 }
 async function runFileJob(job) {
   let options = { collision: 'ask' };
+  let changedConfirmations = 0;
   while (!job.canceled) {
     const result = await transferEntry(job.id, job.side, job.source, job.destination, options);
-    if (!result.conflict) return result;
+    if (!result.conflict) { if (result.transferId) fileTransferJobs.set(result.transferId, { ...job }); return result; }
+    const changed = ['replace', 'merge'].includes(options.collision);
+    const labels = { mode: '文件类型或权限', size: '大小', modified: '更新时间', identity: '文件被替换', contents: '文件夹内容' };
+    const changes = (result.conflict.changes || []).map(field => t(labels[field])).join(' · ');
+    if (changed && ++changedConfirmations > 1) throw new Error(`${t('目标项目持续变化，已停止传输。请刷新目录后重试。')}${changes ? `\n${t('变化项：')}${changes}` : ''}`);
+    const changeNotice = changed ? `${t('目标项目在确认后发生变化，请重新确认。')}${changes ? `\n${t('变化项：')}${changes}` : ''}\n\n` : '';
     const prompt = fileConflictQueue.then(async () => {
-      if (job.canceled || !state.sessions.get(job.id)?.connected) return 'stop';
+      if (job.canceled) return 'stop';
+      // Waiting behind another conflict dialog must follow the same recovery
+      // path as the visible dialog; an outage is not a batch-stop decision.
+      if (state.sessions.get(job.id)?.reconnecting) return 'recover';
+      if (!state.sessions.get(job.id)?.connected) return 'stop';
       if (!state.status?.unlocked) throw new Error(t('请先解锁保险库'));
       const conflict = result.conflict;
-      const response = await modal({ title: t('同名项目已存在'), body: `${t('目标位置已存在同名项目：')}\n${conflict.name}\n${conflict.destination}\n\n${t(conflict.canReplace ? '替换会在传输完成后覆盖原文件；保留副本会自动使用新名称。' : '文件夹或符号链接不能直接替换，可跳过或保留副本。')}\n${t('停止将取消本批次尚未完成的传输。')}`, choices: [
+      job.promptOpen = true;
+      const response = await modal({ title: t('同名项目已存在'), body: `${changeNotice}${t('目标位置已存在同名项目：')}\n${conflict.name}\n${conflict.destination}\n\n${t(conflict.canMerge ? '替换文件夹会移除目标中原有内容；合并保留目标独有文件并覆盖同名普通文件。' : conflict.canReplace ? '替换会在传输完成后覆盖原文件；保留副本会自动使用新名称。' : '文件类型不同或目标为符号链接，可跳过或保留副本。')}\n${t('停止将取消本批次尚未完成的传输。')}`, choices: [
         { value: 'stop', label: t('停止'), kind: 'danger' },
         { value: 'skip', label: t('跳过') },
         { value: 'replace', label: t('替换'), disabled: !conflict.canReplace },
-        { value: 'duplicate', label: t('保留副本'), kind: 'primary' }
+        { value: 'duplicate', label: t('保留副本'), kind: 'primary' },
+        ...(conflict.canMerge ? [{ value: 'merge', label: t('合并') }] : [])
       ] });
+      job.promptOpen = false;
       if (!state.status?.unlocked) throw new Error(t('请先解锁保险库'));
       return response.action || 'stop';
     });
     fileConflictQueue = prompt.catch(() => {});
     const choice = await prompt;
+    if (choice === 'recover') throw new Error(t('连接恢复中，请稍后重试'));
     if (choice === 'stop') { await stopFileBatch(job.batchId); return { canceled: true }; }
     if (job.canceled) return { canceled: true };
     if (choice === 'skip') return { skipped: true };
-    options = { collision: choice === 'replace' ? 'replace' : 'duplicate', conflictToken: result.conflict.token };
+    options = { collision: ['replace', 'merge'].includes(choice) ? choice : 'duplicate', conflictToken: result.conflict.token };
   }
   return { canceled: true };
 }
@@ -232,7 +256,7 @@ function renderSftp() {
   closeFileMenu();
   pendingFileRender = false;
   setHeading(t('文件传输'), t('SFTP 文件'));
-  const available = [...state.sessions].filter(([, session]) => session.connected && session.kind !== 'local');
+  const available = [...state.sessions].filter(([, session]) => (session.connected || session.reconnecting) && session.kind !== 'local');
   if (!available.some(([id]) => id === state.activeSession)) state.activeSession = available[0]?.[0] || null;
   updateChrome();
   if (!state.activeSession) {
@@ -246,7 +270,7 @@ function renderSftp() {
   content.innerHTML = h`<section class="file-workspace" aria-label="SFTP 文件管理">
     <div class="file-panes">${filePane('local', view.local)}${filePane('remote', view)}</div>
     <details class="file-transfer-panel" ${view.transfersOpen ? 'open' : ''}><summary class="file-transfer-heading">${icon('list')}<span>操作记录</span><span id="transfer-summary"></span><span class="chevron">${icon('chevron-up')}</span></summary><div id="file-transfers" aria-live="polite"></div></details>
-    <p class="list-footnote">同名目标会提示处理方式 · 符号链接不参与传输 · 文件内容不参与保险库同步</p></section>`;
+  </section>`;
   $('.file-transfer-panel').ontoggle = event => { if (event.target.isConnected) view.transfersOpen = event.target.open; };
   for (const side of ['local', 'remote']) {
     const paneView = side === 'local' ? view.local : view;
@@ -270,12 +294,12 @@ function renderSftp() {
   updateFileSelection('local'); updateFileSelection('remote');
   updateFileSortHeaders('local', view.local); updateFileSortHeaders('remote', view);
   renderFileTransfers();
-  detectArchiveTools(id);
-  if (!view.loading && !view.error && (!view.listing || (session.followTerminalDirectory && session.terminalDirectory && session.terminalDirectory !== view.listing.path))) loadFileDirectory('remote', session.followTerminalDirectory && session.terminalDirectory || '.', id, 'terminal');
+  if (session.connected) detectArchiveTools(id);
+  if (session.connected && !view.loading && !view.error && (!view.listing || (session.followTerminalDirectory && session.terminalDirectory && session.terminalDirectory !== view.listing.path))) loadFileDirectory('remote', session.followTerminalDirectory && session.terminalDirectory || '.', id, 'terminal');
   if (!view.local.listing && !view.local.loading && !view.local.error) loadFileDirectory('local', undefined, id);
   for (const side of ['local', 'remote']) {
     const paneView = side === 'local' ? view.local : view;
-    if (paneView.dirty && !paneView.loading) { paneView.dirty = false; loadFileDirectory(side, paneView.listing?.path, id); }
+    if (session.connected && paneView.dirty && !paneView.loading) { paneView.dirty = false; loadFileDirectory(side, paneView.listing?.path, id); }
   }
 }
 async function loadFileDirectory(side, directory, id = state.activeSession, source = 'sftp') {
@@ -374,36 +398,24 @@ function bindFileDrag(id) {
     };
   }
 }
-function renderTerminalTransfers() {
-  const element = $('#terminal-file-progress');
-  if (!element) return;
-  const transfers = state.status?.unlocked && state.sessions.get(state.activeSession)?.kind !== 'local' ? [...fileTransfers.values()].filter(item => item.sessionId === state.activeSession && ['running', 'queued'].includes(item.state)) : [];
-  const wasHidden = element.hidden;
-  const count = element.childElementCount;
-  element.hidden = !transfers.length;
-  element.innerHTML = transfers.map(item => {
-    const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : null;
-    const label = item.state === 'queued' ? t('等待中') : percent === null ? t('正在传输') : `${percent}%`;
-    return `<div class="terminal-file-job"><span class="terminal-file-name">${icon(item.direction === 'upload' ? 'upload' : 'download')}<span>${t(item.direction === 'upload' ? '上传' : '下载')} ${escape(item.name)}</span></span><span class="terminal-file-meter">${escape(label)} · ${fileSize(item.bytes)} / ${item.total > 0 ? fileSize(item.total) : '—'}</span><progress max="100" ${percent === null ? '' : `value="${percent}"`} aria-label="${escape(item.name)}"></progress></div>`;
-  }).join('');
-  if (wasHidden !== element.hidden || count !== transfers.length) fitActiveTerminal();
-}
 function recordFileOperation(id, job) {
   const firstUpdate = !fileOperations.has(job.jobId);
   fileOperations.set(job.jobId, { ...job, sessionId: id, recordOrder: fileOperations.get(job.jobId)?.recordOrder ?? ++fileRecordSequence });
   if (firstUpdate) {
     fileView(id).transfersOpen = true;
-    if (state.status?.unlocked && state.view === 'sftp' && state.activeSession === id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+    if (state.status?.unlocked && ['sftp', 'terminal'].includes(state.view) && state.activeSession === id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
   }
   const finished = [...fileOperations].filter(([, item]) => item.state !== 'running');
   while (finished.length > 30) fileOperations.delete(finished.shift()[0]);
   renderFileTransfers();
 }
-function fileActivityRow({ operation, state, symbol, name, details, status, progress, error, cancelAction, cancelId }) {
+function fileActivityRow({ operation, state, symbol, name, details, status, progress, error, cancelAction, cancelId, pauseAction, resumeAction }) {
   return `<div class="file-transfer${operation ? ' file-operation' : ''}"${operation ? ` data-operation="${escape(operation)}"` : ''} data-state="${escape(state)}">
     <strong class="file-activity-name">${icon(symbol)}<span title="${escape(name)}">${escape(name)}</span></strong>
     <span class="file-activity-details" title="${escape(details)}">${escape(details)}</span>
     <div class="file-activity-status">
+      ${pauseAction ? `<button type="button" class="button" data-file-action="pause" data-job="${escape(cancelId)}">${t('暂停')}</button>` : ''}
+      ${resumeAction ? `<button type="button" class="button" data-file-action="resume" data-job="${escape(cancelId)}">${t('继续传输')}</button>` : ''}
       ${cancelAction ? `<button type="button" class="button" data-file-action="${escape(cancelAction)}" data-job="${escape(cancelId)}">${t('取消')}</button>` : ''}
       <span class="${state === 'failed' ? 'danger' : ''}">${escape(status)}</span>
     </div>
@@ -473,43 +485,66 @@ async function archiveFiles(operation, id, view) {
   if (state.activeSession === id && state.view === 'sftp') updateFileSelection('remote');
 }
 function renderFileTransfers() {
-  renderTerminalTransfers();
   const element = $('#file-transfers'); if (!element) return;
+  fileRecordResizeObserver?.disconnect();
   const transfers = [...fileTransfers.values(), ...fileOperations.values()].filter(item => item.sessionId === state.activeSession).sort((first, second) => second.recordOrder - first.recordOrder);
-  const running = transfers.filter(item => ['running', 'queued'].includes(item.state)).length;
+  const running = transfers.filter(item => ['running', 'queued', 'reconnecting'].includes(item.state)).length;
   const failed = transfers.filter(item => item.state === 'failed').length;
   $('#transfer-summary').textContent = running ? h`${running} 个进行中` : failed ? h`${failed} 个失败 · ${transfers.length} 条记录` : transfers.length ? h`${transfers.length} 条记录` : t('尚无操作');
   element.innerHTML = transfers.length ? transfers.map(item => {
     if (item.operation === 'remove') return removalRecord(item);
     if (item.operation) return archiveRecord(item);
-    const active = ['running', 'queued'].includes(item.state);
+    const active = ['running', 'queued', 'reconnecting'].includes(item.state);
     const percent = item.total > 0 ? Math.min(100, Math.floor(item.bytes / item.total * 100)) : item.state === 'completed' ? 100 : 0;
-    const label = { queued: t('等待中'), running: `${percent}%`, completed: t('已完成'), failed: t('失败'), canceled: t('已取消'), skipped: t('已跳过') }[item.state];
-    const details = `${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}`;
+    const label = { queued: item.cancelRequested ? t('正在取消…') : t('等待中'), running: item.stage === 'cleaning' ? t('正在清理临时文件') : item.cancelRequested ? t('正在取消…') : item.stage === 'checking' ? t('正在检查文件夹') : item.stage === 'preparing' ? t('正在创建目标文件夹') : item.stage === 'choosing' ? t('等待选择文件或目录') : item.stage === 'verifying' ? t('校验续传内容') : item.stage === 'publishing' ? t('正在保存结果') : `${percent}%`, paused: t('已暂停'), completed: t('已完成'), failed: t('失败'), canceled: t('已取消'), skipped: t('已跳过') }[item.state];
+    const details = `${fileSize(item.bytes)} / ${fileSize(item.total)}${Number.isFinite(item.files) ? h` · ${item.completedFiles || 0}/${item.files} 个文件` : ''}${item.stage === 'cleaning' && item.cleanupTotal ? ` · ${t('清理进度')} ${item.cleanupDeleted || 0}/${item.cleanupTotal}` : ''}${item.skippedFiles ? ` · ${t('已跳过')} ${item.skippedFiles}` : ''}${item.resumedBytes ? ` · ${t('已续传')} ${fileSize(item.resumedBytes)}` : ''}${!active && item.resumable ? ` · ${t('进度已保留')}` : ''}`;
     return fileActivityRow({
-      state: item.state, symbol: item.direction === 'upload' ? 'upload' : 'download', name: `${t(item.direction === 'upload' ? '上传' : '下载')} ${item.name}`,
-      details, status: label, error: item.error,
+      state: item.state, symbol: item.direction === 'upload' ? 'upload' : 'download', name: `${item.protocol === 'zmodem' ? 'ZMODEM · ' : ''}${t(item.direction === 'upload' ? '上传' : '下载')} ${item.name}`,
+      details, status: item.state === 'reconnecting' ? t('等待自动重连') : label, error: item.error && t(item.error),
       progress: active && { max: 100, value: percent, label: `${item.name} · ${t('文件传输进度')}` },
-      cancelAction: active && 'cancel', cancelId: item.transferId
+      cancelAction: active ? !item.cancelRequested && item.stage !== 'cleaning' && (item.protocol === 'zmodem' ? 'cancel-zmodem' : 'cancel') : item.resumable && fileTransferJobs.has(item.transferId) ? 'discard' : false, cancelId: item.transferId,
+      pauseAction: !item.cancelRequested && item.protocol !== 'zmodem' && ['running', 'reconnecting'].includes(item.state) && !['publishing', 'cleaning'].includes(item.stage),
+      resumeAction: ['paused', 'failed'].includes(item.state) && item.resumable && fileTransferJobs.has(item.transferId)
     });
   }).join('') : `<p class="file-transfer-empty">${t('本次会话还没有文件操作。')}</p>`;
+  const latest = transfers[0]?.transferId || transfers[0]?.jobId || '';
+  if (element.dataset.latestRecord !== latest) { element.scrollTop = 0; element.dataset.latestRecord = latest; }
+  sizeFileRecords(element);
+  fileRecordResizeObserver = new ResizeObserver(() => { if (element.isConnected) sizeFileRecords(element); });
+  for (const row of [...element.children].slice(0, 3)) fileRecordResizeObserver.observe(row);
 }
 async function handleFileAction(action, element) {
   if (action === 'hosts') return setView('hosts');
   if (action === 'terminal') return setView('terminal');
   const id = state.activeSession;
-  if (!id || !state.sessions.get(id)?.connected) throw new Error(t('SSH 会话已断开，请重新连接'));
+  if (!id || (!state.sessions.get(id)?.connected && !(state.sessions.get(id)?.reconnecting && ['pause', 'cancel'].includes(action)))) throw new Error(t('SSH 会话已断开，请重新连接'));
   const root = fileView(id);
   const side = element.dataset.side || 'remote';
   const view = side === 'local' ? root.local : root;
   if (action === 'cancel-archive') return call('sftpArchiveCancel', { id, jobId: element.dataset.job });
+  if (action === 'cancel-zmodem') return call('terminalTransferCancel', { id });
+  if (action === 'pause') return call('sftpPause', { id, transferId: element.dataset.job });
+  if (action === 'discard') {
+    await call('sftpDiscard', { id, transferId: element.dataset.job });
+    const item = fileTransfers.get(element.dataset.job);
+    if (item) { item.state = 'canceled'; item.resumable = false; item.error = ''; }
+    renderFileTransfers(); return;
+  }
+  if (action === 'resume') {
+    const job = fileTransferJobs.get(element.dataset.job);
+    if (job) { enqueueFileJobs(id, job.side, [job.source], job.destination); fileTransfers.delete(element.dataset.job); fileTransferJobs.delete(element.dataset.job); }
+    return;
+  }
   if (action === 'cancel') {
     const transferId = element.dataset.job;
     const position = fileJobs.findIndex(job => job.jobId === transferId);
     if (position !== -1) { fileJobs.splice(position, 1); fileTransfers.get(transferId).state = 'canceled'; renderFileTransfers(); return; }
     const starting = startingFileJobMap.get(transferId);
-    if (starting) { starting.canceled = true; return; }
-    return call('sftpCancel', { id, transferId });
+    if (starting) { starting.canceled = true; fileTransfers.get(transferId).cancelRequested = true; renderFileTransfers(); return; }
+    const item = fileTransfers.get(transferId);
+    if (item) { item.cancelRequested = true; renderFileTransfers(); }
+    try { return await call('sftpCancel', { id, transferId }); }
+    catch (error) { if (item) { item.cancelRequested = false; renderFileTransfers(); } throw error; }
   }
   if (action === 'hidden') { view.showHidden = !view.showHidden; fileSelection(view).clear(); view.selectedPath = ''; renderSftp(); return; }
   if (action === 'refresh') { if (side === 'remote') detectArchiveTools(id, true); return loadFileDirectory(side, view.listing?.path); }
@@ -687,18 +722,21 @@ window.ternest.subscribe(message => {
     }
   }
   if (message.event === 'transfer') {
-    if (message.state !== 'running') { activeFileJobs.delete(message.transferId); fileBatchTransfers.delete(message.transferId); }
+    const session = state.sessions.get(message.id);
+    if (session && message.protocol === 'zmodem') session.zmodemActive = message.state === 'running';
+    if (['running', 'reconnecting'].includes(message.state) && message.protocol !== 'zmodem') activeFileJobs.add(message.transferId);
+    else { activeFileJobs.delete(message.transferId); fileBatchTransfers.delete(message.transferId); }
     const firstUpdate = !fileTransfers.has(message.transferId);
     fileTransfers.set(message.transferId, { ...message, sessionId: message.id, recordOrder: fileTransfers.get(message.transferId)?.recordOrder ?? ++fileRecordSequence });
     if (firstUpdate) {
       fileView(message.id).transfersOpen = true;
-      if (state.view === 'sftp' && state.activeSession === message.id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
+      if (['sftp', 'terminal'].includes(state.view) && state.activeSession === message.id && $('.file-transfer-panel')) $('.file-transfer-panel').open = true;
     }
     const finished = [...fileTransfers].filter(([, item]) => !['running', 'queued'].includes(item.state));
-    while (finished.length > 30) fileTransfers.delete(finished.shift()[0]);
+    while (finished.filter(([, item]) => item.state !== 'reconnecting').length > 30) { const index = finished.findIndex(([, item]) => item.state !== 'reconnecting'); const [[key]] = finished.splice(index, 1); fileTransfers.delete(key); fileTransferJobs.delete(key); }
     renderFileTransfers();
     if (message.state === 'completed') {
-      if (state.status?.unlocked) toast(h`${message.name} ${message.direction === 'upload' ? t('上传') : t('下载')}完成`);
+      if (state.status?.unlocked) toast(`${message.name} · ${t(message.direction === 'upload' ? '上传完成' : '下载完成')}`);
       const side = message.direction === 'upload' ? 'remote' : 'local';
       const root = fileView(message.id);
       const view = side === 'local' ? root.local : root;
@@ -707,11 +745,23 @@ window.ternest.subscribe(message => {
     }
     drainFileJobs();
   }
-  if (message.event === 'disconnected') {
-    for (let index = fileJobs.length - 1; index >= 0; index--) if (fileJobs[index].id === message.id) { const [job] = fileJobs.splice(index, 1); fileTransfers.set(job.jobId, { ...fileTransfers.get(job.jobId), state: 'failed', error: t('SSH 会话已断开') }); }
-    renderTerminalTransfers();
+  if (message.event === 'reconnecting') {
+    for (const job of startingFileJobMap.values()) if (job.id === message.id && job.promptOpen) closeModal?.({ action: 'recover' });
+    for (const item of fileTransfers.values()) if (item.sessionId === message.id && item.state === 'running' && item.protocol !== 'zmodem') item.state = 'reconnecting';
+    renderFileTransfers();
   }
-  if (message.event === 'disconnected' && state.view === 'sftp') renderSftp();
+  if (message.event === 'recovery-ready') { drainFileJobs(); if (state.activeSession === message.id && state.view === 'sftp' && state.status?.unlocked) renderSftp(); }
+  if (message.event === 'disconnected') {
+    for (let index = fileJobs.length - 1; index >= 0; index--) if (fileJobs[index].id === message.id) fileJobs.splice(index, 1);
+    for (const job of startingFileJobMap.values()) if (job.id === message.id) { job.canceled = true; if (job.promptOpen) closeModal?.({ action: 'stop' }); }
+    for (const [transferId, item] of fileTransfers) if (item.sessionId === message.id && !['completed', 'skipped'].includes(item.state)) {
+      Object.assign(item, { state: 'canceled', resumable: false, error: '', cancelRequested: false });
+      activeFileJobs.delete(transferId); fileBatchTransfers.delete(transferId); fileTransferJobs.delete(transferId);
+    }
+    renderFileTransfers();
+    drainFileJobs();
+  }
+  if (message.event === 'disconnected' && message.id === state.activeSession && state.view === 'sftp') renderSftp();
   if (message.event === 'locked') { closeFileMenu(); fileDrag = null; filePointerActive = false; pendingFileRender = false; }
 });
 window.addEventListener('ternest-unlocked', drainFileJobs);

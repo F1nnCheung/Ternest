@@ -41,7 +41,7 @@ if (pkg.name !== 'ternest' || lock.name !== pkg.name || lock.packages[''].name !
 for (const name of rootFiles) if (!fs.existsSync(path.join(root, name))) failures.push(`Missing release material: ${name}`);
 for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) if (!pkg.build.files.includes(name)) failures.push(`Missing packaged notice: ${name}`);
 const notices = fs.readFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8');
-const sources = ['@xterm/xterm/LICENSE', '@xterm/addon-fit/LICENSE', 'ssh2/LICENSE', 'node-pty/LICENSE', 'node-addon-api/LICENSE.md', 'asn1/LICENSE', 'safer-buffer/LICENSE', 'bcrypt-pbkdf/LICENSE', 'tweetnacl/LICENSE', 'nan/LICENSE.md', 'lucide/LICENSE', 'electron/LICENSE'];
+const sources = ['@xterm/xterm/LICENSE', '@xterm/addon-fit/LICENSE', 'ssh2/LICENSE', 'node-pty/LICENSE', 'node-addon-api/LICENSE.md', 'asn1/LICENSE', 'safer-buffer/LICENSE', 'bcrypt-pbkdf/LICENSE', 'tweetnacl/LICENSE', 'nan/LICENSE.md', 'lucide/LICENSE', 'electron/LICENSE', 'zmodem.js/LICENSE', 'crc-32/LICENSE'];
 for (const source of sources) if (!notices.includes(fs.readFileSync(path.join(root, 'node_modules', source), 'utf8').trimEnd())) failures.push(`Upstream notice is missing or changed: ${source}`);
 console.log(JSON.stringify({ result: failures.length ? 'failed' : 'passed', scope: 'Current source files only; limited static checks, not legal or security clearance', fileCount: files.length, failures, files }, null, 2));
 if (failures.length) process.exitCode = 1;

@@ -29,7 +29,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node node_modules/electron/install.js
+      - name: Install terminal transfer test tools
+        if: runner.os == 'macOS'
+        run: brew list lrzsz >/dev/null 2>&1 || brew install lrzsz
       - run: npm test
+      - name: Check real OpenSSH SFTP recovery
+        if: runner.os == 'macOS'
+        run: npm run test:sftp-openssh
       - run: npm run check
       - name: Check native macOS VPN helper without privileges
         if: runner.os == 'macOS'
@@ -39,6 +45,7 @@ jobs:
         run: powershell -NoProfile -NonInteractive -File test/helpers/windows-vpn-helper.test.ps1
       - run: npm run test:e2e
       - run: npm run test:ssh
+      - run: npm run test:ssh-disconnect-tabs
       - run: npm run test:sftp
       - name: Check server archives using existing tools
         if: runner.os == 'macOS'
@@ -48,15 +55,32 @@ jobs:
       - run: npm run test:workspace
       - run: npm run test:workbench
       - run: npm run test:sftp-conflicts
+      - run: npm run test:sftp-folder-cancel
       - run: npm run test:forwarding
       - run: npm run test:vpn
       - run: npm run test:settings
       - run: npm run test:app-menu
+      - run: npm run test:language
       - run: npm run test:directories
       - run: npm run test:local
+      - run: npm run test:terminal-settings
+      - name: Check terminal file transfers with real lrzsz
+        if: runner.os == 'macOS'
+        run: TERNEST_TEST_RZ="$(command -v rz)" TERNEST_TEST_SZ="$(command -v sz)" npm run test:terminal-files
+      - name: Check real Vim command row above activity records
+        if: runner.os == 'macOS'
+        run: npm run test:terminal-layout
       - run: ${{ matrix.command }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check SFTP directly from the macOS package
+        if: runner.os == 'macOS'
+        run: |
+          npm run test:sftp-conflicts
+          npm run test:sftp-folder-cancel
+          npm run test:ssh-disconnect-tabs
+        env:
+          TERNEST_TEST_EXECUTABLE: ${{ github.workspace }}/dist/${{ runner.arch == 'ARM64' && 'mac-arm64' || 'mac' }}/Ternest.app/Contents/MacOS/Ternest
       - uses: actions/upload-artifact@v4
         with:
           name: Ternest-${{ matrix.os }}

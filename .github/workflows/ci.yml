@@ -4,6 +4,12 @@ on:
   push:
     branches: [main, 'v*']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      large_sftp:
+        description: Also verify an actual file larger than 4 GiB over OpenSSH
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +23,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zsh
+        run: sudo apt-get update && sudo apt-get install -y zsh lrzsz openssh-server
+      - if: runner.os == 'Linux'
+        run: sudo install -d -m 0755 /run/sshd
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -27,3 +35,11 @@ jobs:
       - run: npm run check
       - run: npm run check:release
       - run: npm test
+        env:
+          TERNEST_TEST_RZ: ${{ runner.os == 'Linux' && '/usr/bin/rz' || '' }}
+          TERNEST_TEST_SZ: ${{ runner.os == 'Linux' && '/usr/bin/sz' || '' }}
+      - name: Check real OpenSSH SFTP recovery
+        if: runner.os != 'Windows'
+        run: npm run test:sftp-openssh
+        env:
+          TERNEST_TEST_LARGE_SFTP: ${{ inputs.large_sftp && '1' || '' }}

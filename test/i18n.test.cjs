@@ -3,17 +3,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function setup(saved = 'zh-CN') {
+function setup(saved = 'zh-CN', { systemLanguage, locale, storageError = false } = {}) {
   const storage = new Map([['ternest-language', saved]]);
   const events = [];
-  const context = { document: { documentElement: {} }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }, Event: class { constructor(type) { this.type = type; } } };
-  context.window = { dispatchEvent: event => events.push(event.type) };
+  const context = { document: { documentElement: {} }, navigator: { languages: locale ? [locale] : [], language: locale }, localStorage: { getItem: key => { if (storageError) throw new Error('unavailable'); return storage.get(key); }, setItem: (key, value) => { if (storageError) throw new Error('unavailable'); storage.set(key, value); } }, Event: class { constructor(type) { this.type = type; } } };
+  context.window = { ternest: systemLanguage ? { systemLanguage } : undefined, dispatchEvent: event => events.push(event.type) };
   vm.runInNewContext(fs.readFileSync('ui/i18n.js', 'utf8'), context);
   return { ...context.window, document: context.document, storage, events };
 }
 
 test('language preference is validated, persisted and applied to interface text', () => {
-  const app = setup('invalid');
+  const app = setup('invalid', { systemLanguage: 'zh-CN' });
   assert.equal(app.ternestI18n.language, 'zh-CN');
   assert.equal(app.t('所有主机'), '所有主机');
   app.ternestI18n.set('en');
@@ -27,6 +27,33 @@ test('language preference is validated, persisted and applied to interface text'
   assert.equal(app.ternestI18n.language, 'en');
   app.ternestI18n.set('zh-CN');
   assert.equal(app.t('所有主机'), '所有主机');
+});
+
+test('first launch follows the system without saving an automatic preference', () => {
+  for (const systemLanguage of ['zh-CN', 'en']) {
+    const app = setup(null, { systemLanguage, locale: systemLanguage === 'en' ? 'zh-CN' : 'fr-FR' });
+    assert.equal(app.ternestI18n.language, systemLanguage);
+    assert.equal(app.document.documentElement.lang, systemLanguage);
+    assert.equal(app.storage.get('ternest-language'), null);
+    assert.equal(setup('invalid', { systemLanguage }).ternestI18n.language, systemLanguage);
+    assert.equal(setup(null, { systemLanguage, storageError: true }).ternestI18n.language, systemLanguage);
+  }
+});
+
+test('saved manual choices override the system, including selecting the current default', () => {
+  for (const saved of ['zh-CN', 'en']) {
+    assert.equal(setup(saved, { systemLanguage: saved === 'en' ? 'zh-CN' : 'en' }).ternestI18n.language, saved);
+    const app = setup(null, { systemLanguage: saved });
+    app.ternestI18n.set(saved);
+    assert.equal(app.storage.get('ternest-language'), saved);
+    assert.deepEqual(app.events, []);
+  }
+});
+
+test('browser previews fall back to their preferred language or English', () => {
+  assert.equal(setup(null, { locale: 'zh-TW' }).ternestI18n.language, 'zh-CN');
+  assert.equal(setup(null, { locale: 'fr-FR' }).ternestI18n.language, 'en');
+  assert.equal(setup(null).ternestI18n.language, 'en');
 });
 
 test('localized templates translate only developer text and preserve interpolated user data', () => {

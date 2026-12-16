@@ -6,7 +6,6 @@ on:
       source_ref:
         description: Release tag or commit to package
         required: true
-        default: v1.0.3
   push:
     tags: ['v*']
 
@@ -19,11 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.source_ref || github.ref }}
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_ref || github.ref }}
           path: release-source
+      - name: Require identical source and packaging tool commits
+        run: test "$(git rev-parse HEAD)" = "$(git -C release-source rev-parse HEAD)"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -40,6 +41,8 @@ jobs:
         run: node scripts/build-linux.cjs "$GITHUB_WORKSPACE/release-source"
       - name: Verify package sources, architecture and native terminal
         run: node scripts/verify-linux-package.cjs "$GITHUB_WORKSPACE/release-source"
+      - name: Record source commit
+        run: git -C release-source rev-parse HEAD > release-source/dist/SOURCE_COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Ternest-Linux-x64
@@ -48,3 +51,4 @@ jobs:
             release-source/dist/*.AppImage
             release-source/dist/*.deb
             release-source/dist/verified-linux.json
+            release-source/dist/SOURCE_COMMIT.txt

@@ -14,6 +14,7 @@ let requestedCreation = null;
 const settingsSectionSelectors = { appearance: '.appearance-panel', 'local-terminal': '.local-terminal-panel', security: '.security-panel', sync: '.sync-panel', about: '.about-panel' };
 let managementView = 'hosts';
 let workspaceNavigation = 0;
+const terminalMountResizeObserver = new ResizeObserver(() => fitActiveTerminal());
 const escape = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
 const icon = name => window.ternestIcons[name] || '';
 function enhancePasswordFields(root) {
@@ -79,6 +80,7 @@ async function call(action, payload) {
 function records(type) { return state.status?.records?.filter(item => item.type === type) || []; }
 function record(type, id) { return records(type).find(item => item.id === id); }
 function sessionTitle(session) { return session.kind === 'local' ? session.title.replace(/^本机 /, `${t('本机')} `) : session.title; }
+function recoveryStatus(session) { return `${t('等待自动重连')} · ${Math.max(0, Math.ceil((session.recoveryDeadline - Date.now()) / 1000))}s`; }
 function focusedWorkspace() { return Boolean(state.status?.unlocked && ['terminal', 'sftp'].includes(state.view)); }
 function button(text, action, id = '', style = '') { return `<button class="button ${style}" data-action="${action}" data-id="${id}">${text}</button>`; }
 function setHeading(eyebrow, title, canCreate = false, isForm = editing) {
@@ -127,7 +129,7 @@ function renderWorkspaceTabs() {
   const home = ({ forwards: ['network', '端口转发'], vpn: ['shield-check', 'VPN'], keys: ['key-round', '密钥'], snippets: ['square-terminal', '命令片段'] })[managementView] || ['server', '全部主机'];
   $('#workspace-tabs').innerHTML = `<button class="workspace-tab home-tab ${homeSelected ? 'active' : ''}" role="tab" id="hosts-tab" data-action="hosts-home" aria-selected="${homeSelected}" tabindex="${homeSelected ? 0 : -1}">${icon(home[0])}<span>${t(home[1])}</span></button>${[...state.sessions].map(([id, session]) => {
     const selected = state.activeSession === id && ['terminal', 'sftp'].includes(state.view);
-    return h`<div class="workspace-session-tab ${selected ? 'active' : ''}"><button class="workspace-tab" role="tab" data-action="session" data-id="${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" title="${escape(sessionTitle(session))}${session.kind === 'local' ? t(' · 本机终端') : ' · SSH'}">${icon(session.kind === 'local' ? 'terminal' : 'server')}<span>${escape(sessionTitle(session))}</span><span class="status-dot ${session.connected ? '' : 'pending'}"></span></button><button class="workspace-tab-close" data-action="close-session" data-id="${id}" aria-label="关闭 ${escape(sessionTitle(session))} 页签">${icon('x')}</button></div>`;
+    return h`<div class="workspace-session-tab ${selected ? 'active' : ''}"><button class="workspace-tab" role="tab" data-action="session" data-id="${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" title="${escape(sessionTitle(session))}${session.kind === 'local' ? t(' · 本机终端') : ' · SSH'}">${icon(session.kind === 'local' ? 'terminal' : 'server')}<span>${escape(sessionTitle(session))}</span>${session.reconnecting ? `<span data-recovery-countdown="${id}" aria-label="${escape(recoveryStatus(session))}" title="${escape(recoveryStatus(session))}">${Math.max(0, Math.ceil((session.recoveryDeadline - Date.now()) / 1000))}s</span>` : ''}<span class="status-dot ${session.connected ? '' : 'pending'}"></span></button><button class="workspace-tab-close" data-action="close-session" data-id="${id}" aria-label="关闭 ${escape(sessionTitle(session))} 页签">${icon('x')}</button></div>`;
   }).join('')}`;
   if (!state.status?.unlocked) $('#workspace-tabs').replaceChildren();
   if (settingsOpen || state.view === 'sync') $('#workspace-tabs').insertAdjacentHTML('beforeend', `<div class="workspace-session-tab ${state.view === 'sync' ? 'active' : ''}"><button class="workspace-tab" role="tab" id="settings-tab" data-action="settings" aria-selected="${state.view === 'sync'}" tabindex="${state.view === 'sync' ? 0 : -1}">${icon('settings-2')}<span>${t('设置')}</span></button><button class="workspace-tab-close" data-action="close-settings" aria-label="${t('关闭设置页签')}">${icon('x')}</button></div>`);
@@ -392,12 +394,17 @@ function renderSync() {
   }
 }
 function renderTerminal() {
+  terminalMountResizeObserver.disconnect();
   const active = state.sessions.get(state.activeSession);
   setHeading(t('终端'), (active ? sessionTitle(active) : '') || t('SSH 会话'));
-  content.innerHTML = h`<div class="terminal-shell" data-state="${active?.error ? 'error' : active?.connected ? 'connected' : 'ended'}"><div id="terminal-mount"></div><section id="terminal-file-progress" class="terminal-file-progress" aria-label="${t('文件传输进度')}" hidden></section><div class="terminal-status"><span>${active?.error ? escape(active.error) : active?.connected ? active.kind === 'local' ? t('本机终端已启动') : t('SSH 连接已建立') : active?.closed ? t('会话已结束') : t('正在连接服务器…')}</span></div></div>`;
-  renderTerminalTransfers();
+  const transfersOpen = active?.kind !== 'local' && fileView(state.activeSession).transfersOpen;
+  content.innerHTML = h`<div class="terminal-shell" data-state="${active?.error ? 'error' : active?.connected ? 'connected' : 'ended'}"><div id="terminal-mount"></div><details id="terminal-file-progress" class="file-transfer-panel terminal-transfer-panel" ${transfersOpen ? 'open' : ''} ${active?.kind === 'local' ? 'hidden' : ''}><summary class="file-transfer-heading">${icon('list')}<span>操作记录</span><span id="transfer-summary"></span><span class="chevron">${icon('chevron-up')}</span></summary><div id="file-transfers" aria-live="polite"></div></details><div class="terminal-status"><span>${active?.error ? escape(active.error) : active?.connected ? active.kind === 'local' ? t('本机终端已启动') : t('SSH 连接已建立') : active?.closed ? t('会话已结束') : t('正在连接服务器…')}</span></div></div>`;
+  $('#terminal-file-progress').ontoggle = event => { if (event.target.isConnected && active?.kind !== 'local') fileView(state.activeSession).transfersOpen = event.target.open; fitActiveTerminal(); };
+  if (active?.reconnecting) $('.terminal-status span').textContent = t('网络中断，60 秒内尝试自动重连');
+  renderFileTransfers();
   if (!active) return;
   $('#terminal-mount').append(active.element);
+  terminalMountResizeObserver.observe($('#terminal-mount'));
   if (!active.opened) { active.terminal.open(active.element); active.opened = true; }
   requestAnimationFrame(() => {
     if (!active.element.isConnected) return;
@@ -433,6 +440,7 @@ function createTerminal(id, title) {
     return true;
   });
   state.sessions.set(id, session); state.activeSession = id;
+  attachTerminalDrop(id, session);
 }
 async function credentialDialog(host) {
   const password = host.auth === 'password' && !host.hasPassword;
@@ -469,24 +477,41 @@ async function connectLocal() {
 async function closeSession(id) {
   await call('disconnect', { id });
   const session = state.sessions.get(id); session?.terminal.dispose(); state.sessions.delete(id);
-  const connected = [...state.sessions].filter(([, item]) => item.connected);
+  const connected = [...state.sessions].filter(([, item]) => item.connected || item.reconnecting);
   if (!connected.length) { state.activeSession = null; setView('hosts'); return; }
   if (state.activeSession === id || !state.sessions.get(state.activeSession)?.connected) {
     state.activeSession = connected.at(-1)[0];
     setView(state.sessions.get(state.activeSession).workspaceView || 'terminal');
   } else render();
 }
+function removeDisconnectedSshTab(id) {
+  const session = state.sessions.get(id);
+  if (!session || session.kind === 'local') return;
+  const wasActive = state.activeSession === id;
+  session.terminal.dispose();
+  state.sessions.delete(id);
+  const remaining = [...state.sessions];
+  const fallback = remaining.filter(([, item]) => item.connected).at(-1)?.[0] || remaining.at(-1)?.[0] || null;
+  if (wasActive) state.activeSession = fallback;
+  if (lockedWorkspace?.activeSession === id) {
+    lockedWorkspace.activeSession = fallback;
+    if (['terminal', 'sftp'].includes(lockedWorkspace.view)) lockedWorkspace.view = fallback ? state.sessions.get(fallback).workspaceView || 'terminal' : 'hosts';
+  }
+  if (state.status?.unlocked && wasActive && ['terminal', 'sftp'].includes(state.view)) setView(fallback ? state.sessions.get(fallback).workspaceView || 'terminal' : 'hosts');
+  else updateChrome();
+}
 let closeModal;
 function modal({ title, body, input = false, inputLabel = '', inputType = 'password', inputValue = '', accept = t('确定'), cancel = t('取消'), choices }) {
   closeModal?.({ accepted: false });
   return new Promise(resolve => {
     const root = $('#modal-root');
-    root.innerHTML = `<dialog class="native-dialog ${choices ? 'file-conflict-dialog' : ''}" aria-labelledby="modal-title"><form method="dialog"><h2 id="modal-title">${escape(title)}</h2>${choices ? `<button type="button" class="icon-button modal-close" aria-label="${t('关闭')}">${icon('x')}</button>` : ''}<p>${escape(body)}</p>${input ? `<div class="field"><label for="modal-input">${escape(inputLabel)}</label><input id="modal-input" type="${inputType === 'text' ? 'text' : 'password'}" value="${escape(inputValue)}" maxlength="4096" autocomplete="off"></div>` : ''}<div class="modal-actions">${choices ? choices.map(choice => `<button class="button ${choice.kind === 'primary' ? 'primary' : choice.kind === 'danger' ? 'conflict-stop' : ''}" value="${escape(choice.value)}" ${choice.disabled ? 'disabled' : ''}>${escape(choice.label)}</button>`).join('') : `<button class="button" value="cancel">${escape(cancel)}</button><button class="button primary" value="accept">${escape(accept)}</button>`}</div></form></dialog>`;
+    root.innerHTML = `<dialog class="native-dialog ${choices ? 'file-conflict-dialog' : ''}" aria-labelledby="modal-title"><form method="dialog"><h2 id="modal-title">${escape(title)}</h2>${choices ? `<button type="button" class="icon-button modal-close" aria-label="${t('关闭')}">${icon('x')}</button>` : ''}<p>${escape(body)}</p>${input ? `<div class="field"><label for="modal-input">${escape(inputLabel)}</label><input id="modal-input" type="${inputType === 'text' ? 'text' : 'password'}" value="${escape(inputValue)}" maxlength="4096" autocomplete="off"></div>` : ''}<div class="modal-actions">${choices ? choices.map(choice => `<button class="button ${choice.kind === 'primary' ? 'primary' : choice.kind === 'danger' ? 'conflict-stop' : ''}" value="${escape(choice.value)}" ${choice.disabled ? 'disabled' : ''}>${escape(choice.label)}</button>`).join('') : `<button type="button" class="button" value="cancel">${escape(cancel)}</button><button type="submit" class="button primary" value="accept">${escape(accept)}</button>`}</div></form></dialog>`;
     const dialog = root.querySelector('dialog');
     enhancePasswordFields(dialog);
     closeModal = result => { closeModal = null; root.innerHTML = ''; resolve(result); };
     dialog.onclose = () => closeModal?.({ accepted: dialog.returnValue === 'accept', value: $('#modal-input')?.value || '', action: dialog.returnValue || 'stop' });
     dialog.querySelector('.modal-close')?.addEventListener('click', () => dialog.close('stop'));
+    if (!choices) dialog.querySelector('[value=cancel]').addEventListener('click', () => dialog.close('cancel'));
     dialog.showModal();
   });
 }
@@ -573,11 +598,23 @@ window.ternest.subscribe(message => {
   }
   if (message.event === 'data') session?.terminal.write(message.data);
   if (message.event === 'connected' && session) {
-    session.connected = true; session.closed = false;
+    session.connected = true; session.closed = false; session.reconnecting = false; session.restoringTransfers = Boolean(message.restoring); session.error = '';
+    if (message.recovered) session.terminal.writeln(`\r\n\x1b[90m[${t('已重新连接，终端已新建；未重放之前的命令')}]\x1b[0m`);
     updateChrome(); if (state.status?.unlocked && state.view === 'terminal') renderTerminal(); fitActiveTerminal();
     if (session.opened && state.status?.unlocked) { session.fit.fit(); window.ternest.resize(message.id, session.terminal.cols, session.terminal.rows); }
   }
-  if (message.event === 'disconnected' && session) { session.connected = false; session.closed = true; session.terminal.writeln(`\r\n\x1b[90m[${t('会话已结束')}]\x1b[0m`); if (state.status?.unlocked && state.view === 'terminal') renderTerminal(); updateChrome(); }
+  if (message.event === 'reconnecting' && session) {
+    session.connected = false; session.reconnecting = true; session.recoveryDeadline = message.deadline; session.error = '';
+    session.terminal.writeln(`\r\n\x1b[90m[${t('网络中断，60 秒内尝试自动重连')}]\x1b[0m`);
+    updateChrome();
+    if (state.status?.unlocked && state.activeSession === message.id && state.view === 'terminal') renderTerminal();
+  }
+  if (message.event === 'recovery-ready' && session) session.restoringTransfers = false;
+  if (message.event === 'disconnected' && session) {
+    session.connected = false; session.closed = true;
+    if (session.kind !== 'local') removeDisconnectedSshTab(message.id);
+    else { session.terminal.writeln(`\r\n\x1b[90m[${t('会话已结束')}]\x1b[0m`); if (state.status?.unlocked && state.view === 'terminal') renderTerminal(); updateChrome(); }
+  }
   if (message.event === 'error') { if (session) session.error = message.message; if (state.status?.unlocked) toast(message.message); }
   if (message.event === 'trust') {
     modal({ title: t('确认服务器指纹'), body: h`首次连接 ${message.host}。请与管理员提供的 SHA-256 指纹核对后信任：\n\n${message.fingerprint}`, accept: t('信任并连接') }).then(result => call('trust', { token: message.token, accept: result.accepted })).catch(error => toast(error.message));
@@ -595,6 +632,15 @@ window.ternest.subscribe(message => {
     refresh().catch(error => toast(error.message));
   }
 });
+window.addEventListener('offline', () => window.ternest.network(false));
+window.addEventListener('online', () => window.ternest.network(true));
+setInterval(() => {
+  if (!state.status?.unlocked) return;
+  for (const element of document.querySelectorAll('[data-recovery-countdown]')) {
+    const session = state.sessions.get(element.dataset.recoveryCountdown);
+    if (session?.reconnecting) { element.textContent = `${Math.max(0, Math.ceil((session.recoveryDeadline - Date.now()) / 1000))}s`; element.title = recoveryStatus(session); element.setAttribute('aria-label', recoveryStatus(session)); }
+  }
+}, 1000);
 document.querySelectorAll('[data-view]').forEach(item => item.onclick = () => setView(item.dataset.view));
 $('#new-button').onclick = () => state.view === 'vpn' ? importVpnProfile() : state.view === 'forwards' ? openForwardEditor() : ['keys', 'snippets'].includes(state.view) ? openLibraryForm(state.view) : renderHostForm();
 $('#vpn-manual-button').onclick = () => openManualVpn();

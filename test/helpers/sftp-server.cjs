@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, beforeList, beforeRemove, beforeRequest, interactiveShell, execCommands = false, execPath } = {}) {
+async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, beforeList, beforeRemove, beforeRequest, interactiveShell, binaryShell = false, execCommands = false, execPath } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-server-')));
   const home = path.join(root, 'home');
   await fs.mkdir(home);
@@ -14,6 +14,9 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
   const executions = new Set();
   const openHandles = new Set();
   let authentications = 0;
+  let available = true;
+  const shellInputs = [];
+  const shells = new Set();
   const status = utils.sftp.STATUS_CODE;
   const stats = attributes => ({ mode: attributes.mode, uid: attributes.uid, gid: attributes.gid, size: attributes.size, atime: Math.floor(attributes.atimeMs / 1000), mtime: Math.floor(attributes.mtimeMs / 1000) });
   const local = remote => {
@@ -26,6 +29,7 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
     return path.join(root, ...resolved.split('/').filter(Boolean));
   };
   const server = new Server({ hostKeys: [hostKey] }, client => {
+    if (!available) { client.on('error', () => {}); client._sock.destroy(); return; }
     clients.add(client);
     client.on('error', () => {});
     client.on('close', () => clients.delete(client));
@@ -52,12 +56,14 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
       });
       session.on('shell', acceptShell => {
         const channel = acceptShell();
+        shells.add(channel); channel.once('close', () => shells.delete(channel));
+        channel.on('data', data => shellInputs.push(data.toString()));
         if (!interactiveShell) { channel.write('SFTP_TEST_SHELL\r\n'); return; }
-        const terminal = require('node-pty').spawn(interactiveShell, ['--noprofile', '--norc', '-i'], { name: 'xterm-256color', cols: 100, rows: 30, cwd: home, env: { ...process.env, SHELL: interactiveShell, TERM: 'xterm-256color', HISTFILE: '/dev/null', PS1: 'TERNEST_TEST> ' } });
+        const terminal = require('node-pty').spawn(interactiveShell, ['--noprofile', '--norc', '-i'], { ...(binaryShell ? { encoding: null } : {}), name: 'xterm-256color', cols: 100, rows: 30, cwd: home, env: { ...process.env, SHELL: interactiveShell, TERM: 'xterm-256color', HISTFILE: '/dev/null', PS1: 'TERNEST_TEST> ' } });
         terminals.add(terminal);
         terminal.onData(data => channel.write(data));
-        terminal.onExit(() => { terminals.delete(terminal); channel.end(); });
-        channel.on('data', data => terminal.write(data.toString()));
+        terminal.onExit(({ exitCode }) => { terminals.delete(terminal); channel.exit(exitCode || 0); channel.end(); });
+        channel.on('data', data => terminal.write(binaryShell ? data : data.toString()));
         channel.on('close', () => { if (terminals.delete(terminal)) terminal.kill(); });
         channel.on('error', () => {});
       });
@@ -96,18 +102,19 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
           if (remote.includes('/forbidden')) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
           const file = await fs.open(local(remote), utils.sftp.flagsToString(flags), attrs.mode || 0o600);
           openHandles.add(file);
-          stream.handle(requestId, allocate({ file }));
+          stream.handle(requestId, allocate({ file, remote }));
         });
         operation('FSTAT', async (requestId, buffer) => stream.attrs(requestId, stats(await handle(buffer).file.stat())));
+        operation('FSETSTAT', async (requestId, buffer, attrs) => { if (attrs.size !== undefined) await handle(buffer).file.truncate(attrs.size); stream.status(requestId, status.OK); });
         operation('READ', async (requestId, buffer, offset, length) => {
           const file = handle(buffer).file;
-          if (beforeRead) await beforeRead();
+          if (beforeRead) await beforeRead(handle(buffer).remote, offset, length);
           if (slowReadMs) await new Promise(resolve => setTimeout(resolve, slowReadMs));
           const data = Buffer.alloc(Math.min(length, 65536));
           const { bytesRead } = await file.read(data, 0, data.length, offset);
           if (bytesRead) stream.data(requestId, data.subarray(0, bytesRead)); else stream.status(requestId, status.EOF);
         });
-        operation('WRITE', async (requestId, buffer, offset, data) => { if (beforeWrite) await beforeWrite(); await handle(buffer).file.write(data, 0, data.length, offset); stream.status(requestId, status.OK); });
+        operation('WRITE', async (requestId, buffer, offset, data) => { if (beforeWrite) await beforeWrite(handle(buffer).remote, offset, data.length); await handle(buffer).file.write(data, 0, data.length, offset); stream.status(requestId, status.OK); });
         operation('CLOSE', async (requestId, buffer) => {
           const value = handle(buffer);
           if (value.file) { await value.file.close(); openHandles.delete(value.file); }
@@ -123,7 +130,12 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
     }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { root, home, port: server.address().port, authentications: () => authentications, async close() {
+  return { root, home, port: server.address().port, authentications: () => authentications,
+    shellInputs,
+    exitShells() { for (const channel of shells) { channel.exit(0); channel.end(); } },
+    setAvailable(value) { available = value; if (!value) for (const client of clients) client._sock?.destroy(); },
+    disconnectClients() { for (const client of clients) client._sock?.destroy(); },
+    async close() {
     for (const terminal of terminals) terminal.kill(); terminals.clear();
     for (const child of executions) child.kill(); executions.clear();
     for (const client of clients) client._sock?.destroy();

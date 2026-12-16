@@ -125,6 +125,28 @@ test('VPN state follows the managed process and disconnect waits for cleanup', a
   } finally { if (connection.terminal) await connection.disconnect(); }
 });
 
+test('VPN stop timeout retains active state, permits retry, and never autofills or accepts credentials while stopping', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let data; let exit; const sent = [];
+  const connection = new VpnConnection({ notify() {}, runtime: async () => ({ supported: true, available: true }), macSession: async () => ({
+    onData: callback => { data = callback; }, onExit: callback => { exit = callback; }, write: value => sent.push(value)
+  }) });
+  await connection.connect('test', { name: 'Example', config: configuration, username: 'saved-user', password: 'secret', savePassword: true });
+  const stopped = connection.disconnect();
+  const rejected = assert.rejects(stopped, /请重试断开/);
+  data('\r\nEnter Auth Username: '); data('\r\nEnter Auth Password: ');
+  connection.input('must-not-send\r');
+  assert.deepEqual(sent, ['\x03']);
+  context.mock.timers.tick(8001); await rejected;
+  assert.equal(connection.snapshot().state, 'error');
+  assert.equal(connection.snapshot().active, true);
+  const retry = connection.disconnect();
+  assert.equal(connection.snapshot().state, 'disconnecting');
+  exit({ exitCode: 0 }); await retry;
+  assert.equal(connection.snapshot().state, 'disconnected');
+  assert.equal(connection.snapshot().error, '');
+});
+
 test('VPN config and private material stay encrypted and absent from public views', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-vpn-vault-'));
   try {

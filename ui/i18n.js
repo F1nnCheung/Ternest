@@ -1,5 +1,35 @@
 (() => {
   const messages = {
+    '等待自动重连': 'Waiting to reconnect',
+    '网络中断，60 秒内尝试自动重连': 'Connection lost. Reconnecting for up to 60 seconds.',
+    '已重新连接，终端已新建；未重放之前的命令': 'Reconnected with a new shell. Previous commands were not replayed.',
+    '连接恢复中，请稍后重试': 'Connection recovery is in progress. Try again shortly.',
+    '连接已中断，原操作已取消': 'The connection was interrupted. The original operation was canceled.',
+    '操作结果需确认，请检查目标后重试': 'The operation outcome needs checking. Inspect the destination before trying again.',
+    '服务器指纹尚未信任，请手动连接': 'The server fingerprint is not trusted. Connect manually.',
+    'VPN 引擎尚未退出，请重试断开': 'The VPN engine has not exited. Retry disconnecting.',
+    'VPN 停止请求失败，请重试断开': 'Could not request VPN shutdown. Retry disconnecting.',
+    '上传完成': 'Upload completed', '下载完成': 'Download completed',
+    '尚未获取终端当前目录，请等待命令提示符后重试，或使用 SFTP 上传': 'The terminal’s current folder is not available yet. Wait for the command prompt and try again, or upload using SFTP.',
+    '请将文件拖入已连接的 SSH 终端': 'Drop files into a connected SSH terminal', '拖拽文件数量无效': 'Invalid number of dropped files',
+    '请输入服务器绝对目录路径': 'Enter an absolute server directory path', '等待选择文件或目录': 'Choose files or a folder',
+    'ZMODEM 传输中，请稍后上传': 'A ZMODEM transfer is active. Upload after it finishes.',
+    'ZMODEM 传输已取消': 'ZMODEM transfer canceled', 'ZMODEM 传输超时': 'ZMODEM transfer timed out',
+    'ZMODEM 仅支持普通文件，文件夹请使用拖拽上传': 'ZMODEM supports regular files only. Drag and drop folders to upload them.',
+    'ZMODEM 单文件不能超过 4 GB': 'ZMODEM files must be smaller than 4 GB', 'ZMODEM 文件数量超出限制': 'Too many files in the ZMODEM batch',
+    'ZMODEM 数据包超出限制': 'ZMODEM packet size limit exceeded', 'ZMODEM 源文件已变化': 'The ZMODEM source file has changed',
+    'ZMODEM 续传不受支持，请使用 SFTP 断点续传': 'ZMODEM resume is unavailable. Use SFTP to resume transfers.',
+    'ZMODEM 文件信息无效': 'Invalid ZMODEM file metadata', 'ZMODEM 文件大小不匹配': 'ZMODEM file size mismatch', 'ZMODEM 文件保存失败': 'Could not save the ZMODEM file',
+    '暂停': 'Pause', '已暂停': 'Paused', '继续传输': 'Resume', '校验续传内容': 'Verifying partial content', '已续传': 'Reused', '进度已保留': 'Progress saved',
+    '合并': 'Merge', '替换文件夹会移除目标中原有内容；合并保留目标独有文件并覆盖同名普通文件。': 'Replacing a folder removes its existing contents. Merging keeps destination-only files and overwrites matching regular files.',
+    '文件类型不同或目标为符号链接，可跳过或保留副本。': 'The item types differ or the destination is a symbolic link. Skip it or keep both.',
+    '同一目标已有传输任务，请等待完成': 'A transfer to this destination is already running. Wait for it to finish.',
+    '续传临时项目类型无效，请移除后重试': 'The partial item has an invalid type. Remove it and try again.',
+    '续传源文件已变化，请重试': 'The transfer source has changed. Try again.',
+    '替换未完成，原文件保留在：': 'Replacement did not finish. The original item is saved at:',
+    '文件已替换，原文件备份未清理：': 'The item was replaced, but its original backup could not be removed:',
+    '临时内容未清理：': 'Partial content could not be removed:',
+    '合并遇到文件类型冲突，请改名或保留副本': 'Merging found conflicting item types. Rename the item or keep both.',
     '解锁口令': 'Unlock password', '修改解锁口令': 'Change unlock password', '当前解锁口令': 'Current unlock password',
     '新解锁口令': 'New unlock password', '再次输入新解锁口令': 'Confirm new unlock password', '重设解锁口令': 'Reset unlock password', '解锁口令已更新': 'Unlock password updated',
     '忘记解锁口令？': 'Forgot unlock password?', '忘记口令？': 'Forgot password?',
@@ -87,10 +117,12 @@
     '文件夹或符号链接不能直接替换，可跳过或保留副本。': 'Folders and symbolic links cannot be replaced directly. Skip this item or keep both.',
     '停止将取消本批次尚未完成的传输。': 'Stop cancels the unfinished transfers in this batch.',
     '跳过': 'Skip', '替换': 'Replace', '保留副本': 'Keep both', '已跳过': 'Skipped',
-    '同名目标会提示处理方式 · 符号链接不参与传输 · 文件内容不参与保险库同步': 'Name conflicts prompt for a choice · Symbolic links excluded · File contents are not synced with the vault',
     '同名文件处理方式无效': 'Invalid name conflict policy', '无法生成可用的副本名称': 'Could not generate an available copy name',
     '文件替换确认已失效，请重试': 'The file replacement confirmation has expired. Try again.',
     '目标文件已变化，请重新确认后传输': 'The destination file has changed. Confirm the transfer again.',
+    '目标项目在确认后发生变化，请重新确认。': 'The destination changed after confirmation. Review it again.',
+    '目标项目持续变化，已停止传输。请刷新目录后重试。': 'The destination keeps changing. Transfer stopped. Refresh the folder and try again.',
+    '变化项：': 'Changed: ', '文件类型或权限': 'File type or permissions', '文件被替换': 'File identity', '文件夹内容': 'Folder contents',
     '手动添加': 'Add manually', '手动添加 VPN': 'Add VPN manually', '添加第一份 VPN 配置': 'Add your first VPN profile',
     '可选': 'Optional', '服务器地址': 'Server address',
     '账号凭据': 'Account credentials',
@@ -254,6 +286,8 @@
     '同名文件已存在，请重命名后重试': 'A file with this name already exists. Rename it and try again.',
     '本机同名文件已存在，请重命名后重试': 'A local file with this name already exists. Rename it and try again.',
     '传输已取消': 'Transfer canceled', 'SSH 会话已断开': 'SSH session disconnected', '请先连接 SSH 会话': 'Connect an SSH session first',
+    '正在取消…': 'Canceling…', '正在清理临时文件': 'Cleaning up temporary files', '清理进度': 'Cleanup',
+    '正在检查文件夹': 'Checking folder', '正在创建目标文件夹': 'Creating destination folders',
     '每个会话最多同时传输 3 个项目': 'Each session supports up to 3 concurrent transfers', '远程路径无效': 'Invalid remote path',
     '本机路径无效，请输入绝对路径': 'Invalid local path. Enter an absolute path.', '文件夹含符号链接或特殊文件，请移除后再传输': 'The folder contains symbolic links or special files. Remove them before transferring.',
     '文件夹层级或项目数量超出限制': 'The folder exceeds the depth or item count limit', '口令错误，或保险库文件已损坏': 'Incorrect password or damaged vault',
@@ -449,9 +483,13 @@
     '系统锁屏时仍会锁定工作台': 'Locking the system screen also locks the workspace',
     '设置无效': 'Invalid settings', '设置开关无效': 'Invalid setting switch', '同步频率须为 1、5、10、15、30 或 60 分钟': 'Sync frequency must be 1, 5, 10, 15, 30 or 60 minutes', '自动锁定时间须为 1 至 30 分钟': 'Auto-lock timeout must be 1 to 30 minutes'
   };
-  let language = 'zh-CN';
-  try { language = localStorage.getItem('ternest-language') || language; } catch {}
-  if (!['zh-CN', 'en'].includes(language)) language = 'zh-CN';
+  const locale = globalThis.navigator?.languages?.[0] || globalThis.navigator?.language;
+  const systemLanguage = window.ternest?.systemLanguage || (/^zh(?:[-_.@]|$)/i.test(locale || '') ? 'zh-CN' : 'en');
+  let language = systemLanguage;
+  try {
+    const saved = localStorage.getItem('ternest-language');
+    if (['zh-CN', 'en'].includes(saved)) language = saved;
+  } catch {}
   const shell = [];
   const translate = text => language === 'en' ? String(text).replace(/[^<>"\n]+/g, part => {
     const key = part.trim();
@@ -480,9 +518,10 @@
       apply();
     },
     set(value) {
-      if (!['zh-CN', 'en'].includes(value) || value === language) return;
+      if (!['zh-CN', 'en'].includes(value)) return;
+      try { localStorage.setItem('ternest-language', value); } catch {}
+      if (value === language) return;
       language = value;
-      try { localStorage.setItem('ternest-language', language); } catch {}
       apply();
       window.dispatchEvent(new Event('ternest-language-change'));
     }

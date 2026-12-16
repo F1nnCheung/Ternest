@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { MacPasswordVpnSession } = require('../lib/mac-vpn-password.cjs');
 const { VpnConnection, vpnRuntime } = require('../lib/vpn.cjs');
+const net = require('node:net');
 
 const config = 'client\ndev tun\nremote vpn.example.com 1194\nauth-user-pass\n<ca>\nTEST_CERTIFICATE\n</ca>\n';
 const runtime = { platform: 'darwin', supported: true, available: true, authorizationMode: 'password', executable: '/test/engine', searchPath: '/test:/usr/bin:/bin', shellExecutable: '/test/bash', userspaceExecutable: '/test/wireguard-go' };
@@ -83,4 +84,73 @@ test('WireGuard password session retains supervised cleanup command and never ad
     assert.ok(value.launch().args.includes(runtime.shellExecutable));
     assert.doesNotMatch(JSON.stringify(value.launch()), new RegExp(key.replace(/[+]/g, '\\+')));
   } finally { await value.exit(0); }
+});
+
+test('OpenVPN disconnect at an authentication prompt uses the independent stop request and suppresses credentials', async () => {
+  const value = fixture();
+  await value.connection.connect('test', { name: 'Test', config, username: 'vpn-user', password: 'VPN_SECRET', savePassword: true });
+  const directory = value.session.directory;
+  try {
+    assert.ok(value.launch().args.some(argument => argument.endsWith('openvpn-session.sh')));
+    assert.ok(value.launch().args.includes('/bin/sh'));
+    value.output(`${value.session.marker}_SUPERVISOR_READY\r\nEnter Auth Username: `);
+    assert.equal(value.sent.at(-1), 'vpn-user\r');
+    const count = value.sent.length;
+    const disconnecting = value.connection.disconnect();
+    await value.session.stopRequest;
+    await fs.access(path.join(directory, 'stop-request'));
+    assert.equal(value.connection.snapshot().state, 'disconnecting');
+    assert.equal(value.connection.snapshot().active, true);
+    value.output('\r\nEnter Auth Username: ');
+    value.output('\r\nEnter Auth Password: ');
+    value.connection.input('must-not-send\r');
+    assert.equal(value.sent.length, count);
+    assert.equal(value.sent.includes('\x03'), false);
+    await value.exit(0);
+    await disconnecting;
+    assert.equal(value.connection.snapshot().state, 'disconnected');
+    assert.equal(value.connection.snapshot().error, '');
+    await assert.rejects(fs.access(directory));
+  } finally { if (value.connection.terminal) await value.exit(1); }
+});
+
+test('OpenVPN cancellation before the sudo prompt prevents a late authorized start', async () => {
+  const value = fixture();
+  await value.connection.connect('test', { name: 'Test', config });
+  const stopping = value.connection.disconnect();
+  assert.equal(value.sent.at(-1), '\x03');
+  if (value.session.stopRequest) await value.session.stopRequest;
+  await stopping;
+  assert.equal(value.connection.snapshot().active, false);
+});
+
+test('OpenVPN management credentials stay off the terminal and stopping ignores subsequent auth prompts', async () => {
+  const value = fixture();
+  await value.connection.connect('test', { name: 'Test', config, username: 'user"with\\quotes', password: 'VPN_SECRET', savePassword: true });
+  const socketPath = value.launch().args.at(-1);
+  const socket = net.createConnection(socketPath);
+  let commands = '';
+  socket.on('data', chunk => { commands += chunk; });
+  await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });
+  async function until(check) {
+    const deadline = Date.now() + 2000;
+    while (!check()) { if (Date.now() > deadline) throw new Error('Missing management commands'); await new Promise(resolve => setTimeout(resolve, 10)); }
+  }
+  try {
+    socket.write(">HOLD:Waiting for hold release\n>PASSWORD:Need 'Auth' username/password\n");
+    await until(() => commands.includes('password "Auth" "VPN_SECRET"'));
+    assert.ok(commands.includes('hold release\n'));
+    assert.ok(commands.includes('username "Auth" "user\\"with\\\\quotes"'));
+    assert.deepEqual(value.sent, []);
+    assert.doesNotMatch(JSON.stringify(value.events), /VPN_SECRET/);
+    const stopped = value.connection.disconnect(); await value.session.stopRequest;
+    await until(() => commands.includes('signal SIGTERM'));
+    const before = commands;
+    socket.write(">PASSWORD:Need 'Auth' username/password\nSUCCESS: signal SIGTERM\n");
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(commands, before);
+    await value.exit(1); await stopped;
+    assert.equal(value.connection.snapshot().state, 'disconnected');
+    assert.equal(value.connection.snapshot().error, '');
+  } finally { socket.destroy(); if (value.connection.terminal) await value.exit(1); }
 });

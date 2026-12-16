@@ -299,6 +299,19 @@ async function main() {
       await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.password)).toBe('LOCAL_ADMIN_DIALOG_FIXTURE');
       await expect(page.locator('dialog')).toHaveCount(0);
       expect(await page.evaluate(() => vpnConnection.output.includes('LOCAL_ADMIN_DIALOG_FIXTURE'))).toBe(false);
+      await connectionEvent({ state: 'connecting', active: true, authorization: { token: 'admin-enter-fixture' } });
+      await page.locator('#modal-input').fill('LOCAL_ADMIN_ENTER_FIXTURE');
+      await page.locator('#modal-input').press('Enter');
+      await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.token)).toBe('admin-enter-fixture');
+      expect(await page.evaluate(() => window.vpnTestAuthorization)).toEqual({ token: 'admin-enter-fixture', password: 'LOCAL_ADMIN_ENTER_FIXTURE' });
+      await expect(page.locator('dialog')).toHaveCount(0);
+      expect(await page.evaluate(() => vpnConnection.output.includes('LOCAL_ADMIN_ENTER_FIXTURE'))).toBe(false);
+      await connectionEvent({ state: 'connecting', active: true, authorization: { token: 'admin-cancel-keyboard-fixture' } });
+      await page.locator('#modal-input').fill('NEVER_SUBMIT_CANCEL_FIXTURE');
+      await page.locator('dialog [value=cancel]').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.token)).toBe('admin-cancel-keyboard-fixture');
+      expect(await page.evaluate(() => window.vpnTestAuthorization)).toEqual({ token: 'admin-cancel-keyboard-fixture', cancel: true });
       await connectionEvent({ state: 'connecting', active: true, authorization: { token: 'admin-retry-fixture' } });
       await expect(page.locator('#modal-input')).toHaveValue('');
       await expect(page.locator('#modal-input')).toHaveAttribute('type', 'password');
@@ -387,8 +400,16 @@ async function main() {
       await expect(page.locator('#modal-input')).toHaveValue('');
       expect(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.screenshot({ path: path.join(__dirname, '../artifacts/vpn-authorization-740.png'), scale: 'css' });
-      await page.keyboard.press('Escape');
+      await page.locator('#modal-input').fill('LOCAL_ADMIN_ENGLISH_ENTER_FIXTURE');
+      await page.locator('#modal-input').press('Enter');
       await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.token)).toBe('admin-english-fixture');
+      expect(await page.evaluate(() => window.vpnTestAuthorization)).toEqual({ token: 'admin-english-fixture', password: 'LOCAL_ADMIN_ENGLISH_ENTER_FIXTURE' });
+      await expect(page.locator('dialog')).toHaveCount(0);
+      await connectionEvent({ state: 'connecting', active: true, authorization: { token: 'admin-english-escape-fixture' } });
+      await expect(page.locator('#modal-input')).toHaveValue('');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.evaluate(() => window.vpnTestAuthorization?.token)).toBe('admin-english-escape-fixture');
+      expect(await page.evaluate(() => window.vpnTestAuthorization)).toEqual({ token: 'admin-english-escape-fixture', cancel: true });
     }
     await connectionEvent({ state: 'disconnected' });
     await expect(page.locator('#vpn-error')).toBeHidden();

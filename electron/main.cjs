@@ -22,6 +22,9 @@ const { vpnProfile, vpnCredentials, vpnRuntimes, VpnConnection } = require('../l
 const { manageMacHelper } = require('../lib/mac-vpn.cjs');
 const { manualVpnProfile } = require('../lib/vpn-manual.cjs');
 const { links: productLinks, checkForUpdates } = require('../lib/updates.cjs');
+const { systemLanguage } = require('../lib/interface-language.cjs');
+const { TerminalZmodem } = require('../lib/terminal-zmodem.cjs');
+const { SshRecovery } = require('../lib/ssh-recovery.cjs');
 const macVpnSystemHelperEnabled = require('../package.json').ternestFeatures?.macVpnSystemHelper === true;
 
 let windowRef;
@@ -36,7 +39,8 @@ let vpn;
 let vpnImportDraft;
 const vpnSessionCredentials = new Map();
 let quitting = false;
-let interfaceLanguage = 'zh-CN';
+let defaultInterfaceLanguage = 'en';
+let interfaceLanguage = defaultInterfaceLanguage;
 let lastLocalBell = 0;
 let lastUpdateCheck;
 function applicationVersion() { return app.isPackaged ? app.getVersion() : require('../package.json').version; }
@@ -104,23 +108,31 @@ function requiredRecovery(payload) {
   if (!recoveryQuestions.includes(payload.question)) throw new Error('请从预设列表中选择密保问题');
   return { question: payload.question, answer: answerText(payload.answer) };
 }
-function closeSession(id) {
+function closeSession(id, reason = 'closed') {
   const session = sessions.get(id);
   if (session) {
     sessions.delete(id);
+    session.recovery?.stop();
+    session.credentials = null;
     session.files?.close();
+    session.zmodem?.close();
     session.archives?.close();
     session.forwards?.close();
     session.client?.destroy();
     if (session.local && !session.exited) { try { session.local.kill(); } catch {} }
-    send({ event: 'disconnected', id });
+    send({ event: 'disconnected', id, reason });
   }
   for (const [token, pending] of trusts) if (pending.sessionId === id) { clearTimeout(pending.timer); trusts.delete(token); pending.verify(false); }
 }
 function lock(disconnect = false) {
   if (!disconnect && !workspaceAccess?.enabled) return publicView();
   backupSelections.clear(); vpnImportDraft = null; vpnSessionCredentials.clear(); vpn?.clearCredentials();
-  for (const [id, session] of sessions) if (disconnect || !session.stream) closeSession(id);
+  for (const session of sessions.values()) session.zmodem?.cancel();
+  for (const [id, session] of sessions) {
+    // Reconnection credentials exist only while the workspace is unlocked.
+    session.credentials = null;
+    if (disconnect || !session.stream || session.reconnecting) closeSession(id, 'locked');
+  }
   vault.lock(); send({ event: 'locked' }); return { unlocked: false };
 }
 
@@ -335,6 +347,15 @@ async function action(name, payload = {}) {
     return {};
   }
   if (name.startsWith('sftp')) return sftpAction(name, payload);
+  if (name === 'terminalTransferCancel') return sessions.get(payload.id)?.zmodem?.cancel() || { canceled: false };
+  if (name === 'terminalUploadDirectory') {
+    const session = sessions.get(payload.id);
+    if (!session?.files || session.kind === 'local') throw new Error('请先连接 SSH 会话');
+    if (session.zmodem?.active) throw new Error('ZMODEM 传输中，请稍后上传');
+    const current = session.workspace.snapshot();
+    if (!current.path) throw new Error('尚未获取终端当前目录，请等待命令提示符后重试，或使用 SFTP 上传');
+    return { path: current.path };
+  }
   if (name === 'forwardList') return Object.fromEntries([...sessions].filter(([, item]) => item.forwards).map(([id, item]) => [id, item.forwards.list()]));
   if (name === 'forwardStart' || name === 'forwardStop') {
     const session = sessions.get(payload.sessionId);
@@ -467,9 +488,7 @@ function connect(payload) {
   if (sessions.size >= 12) throw new Error('最多同时打开 12 个会话');
   const host = validation.host(item.value);
   const id = crypto.randomUUID();
-  const client = new Client();
-  const session = { client, stream: null, hostId: item.id };
-  const knownAddress = `${host.address.toLowerCase()}:${host.port}`;
+  const session = { stream: null, hostId: item.id, host: { name: host.name, address: host.address, port: host.port }, credentials: {}, recoveryPlans: new Map(), generation: 0 };
   const options = { host: host.address, port: host.port, username: host.username, keepaliveInterval: 15000, keepaliveCountMax: 3, readyTimeout: 120000, tryKeyboard: false };
   if (host.auth === 'agent') {
     options.agent = process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : process.env.SSH_AUTH_SOCK;
@@ -480,56 +499,185 @@ function connect(payload) {
     options.privateKey = key.value.privateKey;
     options.passphrase = typeof payload.passphrase === 'string' ? payload.passphrase : undefined;
   } else options.password = host.password || payload.password || '';
+  session.credentials = options;
+  session.recovery = new SshRecovery({
+    allowed: () => Boolean(vault.key && session.credentials && sessions.get(id) === session),
+    attempt: async (signal, deadline) => {
+      await session.recoverySettled;
+      signal.throwIfAborted();
+      await openSsh(id, session, signal, deadline);
+      if (!session.transportReady) throw new Error('SSH 会话已断开');
+    },
+    notify: message => {
+      if (message.event === 'reconnecting') send({ ...message, id });
+      else {
+        session.reconnecting = false;
+        session.restoringTransfers = true;
+        send({ event: 'connected', id, recovered: true, restoring: true });
+        restoreTransfers(id, session).catch(error => send({ event: 'error', id, message: error.message }));
+      }
+    },
+    expired: error => {
+      if (error) send({ event: 'error', id, message: error.message });
+      closeSession(id, 'recovery-expired');
+    }
+  });
+  sessions.set(id, session);
+  openSsh(id, session).catch(error => {
+    if (sessions.get(id) !== session) return;
+    send({ event: 'error', id, message: error.message }); closeSession(id, 'connect-failed');
+  });
+  return { id, title: host.name };
+}
+
+function interruptSsh(id, session) {
+  if (sessions.get(id) !== session || session.reconnecting) return;
+  if (!session.everConnected || !vault.key || !session.credentials) return closeSession(id);
+  session.reconnecting = true;
+  session.generation++;
+  session.restoringTransfers = false;
+  const suspended = session.files?.suspendForRecovery();
+  session.suspendedTransfers = suspended?.candidates || [];
+  session.recoverySettled = (suspended?.settled || Promise.resolve([])).then(plans => {
+    for (const plan of plans) session.recoveryPlans.set(plan.id, plan);
+  });
+  session.zmodem?.close(); session.archives?.close(); session.forwards?.close();
+  session.client?.destroy();
+  session.stream = null; session.files = null; session.workspace = null;
+  for (const [token, pending] of trusts) if (pending.sessionId === id) { clearTimeout(pending.timer); trusts.delete(token); pending.verify(false); }
+  session.recovery.start();
+}
+
+async function restoreTransfers(id, session) {
+  const files = session.files;
+  for (const [transferId, plan] of session.recoveryPlans) {
+    if (sessions.get(id) !== session || session.reconnecting || session.files !== files || !vault.key) return;
+    session.recoveryPlans.delete(transferId);
+    const original = session.suspendedTransfers?.find(item => item.id === transferId);
+    if (original?.discard || original?.paused) continue;
+    try { files.resume(plan); }
+    catch (error) { send({ event: 'transfer', id, transferId, name: plan.name, direction: plan.direction, total: plan.total, state: 'failed', error: error.message }); }
+  }
+  // Preparation/publishing operations with uncertain outcomes are never replayed.
+  for (const original of session.suspendedTransfers || []) {
+    if (!files.transfers.has(original.id) && !original.paused && !original.discard && original.state !== 'completed') send({ event: 'transfer', id, transferId: original.id, name: original.name, direction: original.direction, bytes: original.bytes, total: original.total, state: 'failed', error: '操作结果需确认，请检查目标后重试', resumable: Boolean(original.resumable) });
+  }
+  session.suspendedTransfers = [];
+  session.restoringTransfers = false;
+  send({ event: 'recovery-ready', id });
+}
+
+function openSsh(id, session, signal, deadline) {
+  return new Promise((resolve, reject) => {
+  const host = session.host;
+  const client = new Client();
+  session.client = client;
+  let settled = false;
+  let attached = false;
+  let intentionalExit = false;
+  const current = () => sessions.get(id) === session && session.client === client && (attached || (!signal?.aborted && (!deadline || Date.now() < deadline)));
+  const fail = error => {
+    if (session.client === client) session.transportReady = false;
+    if (!settled) {
+      settled = true; signal?.removeEventListener('abort', abort);
+      client.destroy(); reject(error || new Error('SSH 会话已断开'));
+    } else if (current()) {
+      if (error?.permanent) { send({ event: 'error', id, message: error.message }); closeSession(id, 'security-error'); }
+      else if (intentionalExit) closeSession(id, 'remote-exit');
+      else interruptSsh(id, session);
+    }
+  };
+  const abort = () => { if (!settled) fail(new Error('SSH 重连已取消')); };
+  signal?.addEventListener('abort', abort, { once: true });
+  if (!current() || !vault.key || !session.credentials) return abort();
+  const options = { ...session.credentials, readyTimeout: deadline ? Math.max(1, Math.min(10000, deadline - Date.now())) : 120000 };
+  const knownAddress = `${host.address.toLowerCase()}:${host.port}`;
   options.hostVerifier = (publicKey, verify) => {
+    if (!current() || !vault.key) { verify(false); return; }
     const fingerprint = `SHA256:${crypto.createHash('sha256').update(publicKey).digest('base64').replace(/=+$/, '')}`;
     const known = vault.payload.records.find(record => record.type === 'knownHost' && !record.deleted && record.value.host === knownAddress);
     if (known) {
       if (known.value.fingerprint === fingerprint) { verify(true); return; }
-      send({ event: 'error', id, message: `服务器指纹发生变化，已阻止连接 ${knownAddress}。请向服务器管理员核实。` });
-      verify(false); return;
+      const error = Object.assign(new Error(`服务器指纹发生变化，已阻止连接 ${knownAddress}。请向服务器管理员核实。`), { permanent: true });
+      verify(false); fail(error); return;
     }
+    if (deadline) { verify(false); fail(Object.assign(new Error('服务器指纹尚未信任，请手动连接'), { permanent: true })); return; }
     const token = crypto.randomUUID();
     const timer = setTimeout(() => { if (trusts.has(token)) { trusts.delete(token); verify(false); send({ event: 'trustExpired', token }); } }, 90000);
     trusts.set(token, { sessionId: id, knownAddress, fingerprint, verify, timer });
     send({ event: 'trust', id, token, host: knownAddress, fingerprint });
   };
-  const end = () => closeSession(id);
+  const end = () => fail();
   client.on('ready', async () => {
-    if (!vault.key || !sessions.has(id)) return end();
+    if (!vault.key || !current()) return end();
     const shell = await detectShell(client);
-    if (!vault.key || !sessions.has(id)) return end();
+    if (!vault.key || !current()) return end();
     client.shell({ term: 'xterm-256color', cols: 100, rows: 30 }, (error, stream) => {
-      if (error) { send({ event: 'error', id, message: error.message }); return end(); }
+      if (error) return fail(error);
+      if (!current() || !vault.key) { stream.destroy(); return end(); }
       session.stream = stream;
       session.files = new SftpFiles(client, message => {
         const { done, ...data } = message;
+        if (sessions.get(id) !== session) return;
+        const waiting = session.reconnecting && session.suspendedTransfers?.some(item => item.id === data.transferId && !item.paused && !item.discard);
+        if (waiting && data.state === 'paused') data.state = 'reconnecting';
         send({ event: message.operation === 'remove' ? 'file-removal' : 'transfer', id, ...data });
       });
+      session.files.connectionLost = () => { if (current()) interruptSsh(id, session); };
       session.archives = new RemoteArchives(client, message => send({ event: 'archive', id, ...message }), session.files);
       session.forwards = new PortForwarder(client, message => send({ event: 'forward', sessionId: id, ...message }));
-      session.workspace = new ShellWorkspace({ shell, write: data => stream.write(data), notify: directory => send({ event: 'shell-directory', id, ...directory }), canWrite: () => Boolean(vault.key && sessions.has(id)) });
+      session.workspace = new ShellWorkspace({ shell, write: data => stream.write(data), notify: directory => send({ event: 'shell-directory', id, ...directory }), canWrite: () => Boolean(vault.key && current()) });
+      const workspace = session.workspace;
       const decoder = new StringDecoder('utf8');
-      stream.on('data', data => {
-        const output = session.workspace.feed(decoder.write(data));
-        if (output) send({ event: 'data', id, data: output });
+      session.zmodem = new TerminalZmodem({
+        write: data => new Promise((resolve, reject) => {
+          if (!vault.key || !current()) return reject(new Error('ZMODEM 传输已取消'));
+          stream.write(data, error => error ? reject(error) : resolve());
+        }),
+        toTerminal: data => {
+          const output = workspace.feed(decoder.write(data));
+          if (output && current()) send({ event: 'data', id, data: output });
+        },
+        chooseUpload: async () => {
+          const result = await openDialog({ title: interfaceLanguage === 'en' ? 'Choose files to upload with rz' : '选择 rz 上传文件', properties: ['openFile', 'multiSelections'] });
+          return result.canceled ? [] : result.filePaths;
+        },
+        chooseDownload: async () => {
+          const result = await openDialog({ title: interfaceLanguage === 'en' ? 'Choose a folder for sz downloads' : '选择 sz 下载目录', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+          return result.canceled ? null : result.filePaths[0];
+        },
+        canTransfer: () => Boolean(vault.key && current()),
+        activity: () => workspacePolicy.activity(),
+        pause: () => stream.pause(), resume: () => { if (!stream.destroyed) stream.resume(); },
+        notify: progress => send({ event: 'transfer', id, ...progress })
       });
+      const zmodem = session.zmodem;
+      stream.on('data', data => { if (current()) zmodem.feed(data); });
       stream.stderr.on('data', data => send({ event: 'data', id, data: data.toString('utf8') }));
+      stream.on('exit', () => { intentionalExit = true; });
       stream.on('close', end);
       if (session.workspace.bootstrap) stream.write(session.workspace.bootstrap);
       const integrationTimer = setTimeout(() => {
-        if (!session.workspace.initializing) return;
-        session.workspace.initializing = false; session.workspace.supported = false;
+        if (!current() || !workspace.initializing) return;
+        workspace.initializing = false; workspace.supported = false;
         send({ event: 'error', id, message: '终端目录同步未就绪，请检查 Shell 配置；终端仍可使用' });
       }, 5000);
       integrationTimer.unref(); stream.once('close', () => clearTimeout(integrationTimer));
-      send({ event: 'connected', id, title: host.name });
+      session.everConnected = true;
+      session.transportReady = true;
+      attached = true;
+      settled = true; signal?.removeEventListener('abort', abort);
+      if (!deadline) send({ event: 'connected', id, title: host.name });
+      resolve();
     });
   });
-  client.on('error', error => { send({ event: 'error', id, message: error.message }); end(); });
+  client.on('error', error => {
+    if (/authentication|All configured authentication|private key|passphrase/i.test(error.message)) error.permanent = true;
+    fail(error);
+  });
   client.on('close', end);
-  sessions.set(id, session);
-    try { client.connect(options); } catch (error) { sessions.delete(id); client.destroy(); throw error; }
-  return { id, title: host.name };
+  try { client.connect(options); } catch (error) { fail(error); }
+  });
 }
 
 function connectLocal() {
@@ -570,6 +718,16 @@ async function trust(payload) {
 
 async function sftpAction(name, payload) {
   const session = sessions.get(payload.id);
+  if (session?.reconnecting && ['sftpCancel', 'sftpPause', 'sftpDiscard'].includes(name)) {
+    const transfer = session.suspendedTransfers?.find(item => item.id === payload.transferId);
+    session.recoveryPlans.delete(payload.transferId);
+    if (transfer) {
+      if (name === 'sftpPause') transfer.paused = true; else transfer.discard = true;
+      send({ event: 'transfer', id: payload.id, transferId: transfer.id, direction: transfer.direction, name: transfer.name, total: transfer.total, bytes: transfer.bytes, state: name === 'sftpPause' ? 'paused' : 'canceled', resumable: name === 'sftpPause', error: '' });
+    }
+    return { canceled: Boolean(transfer), paused: Boolean(transfer) };
+  }
+  if (session?.reconnecting || session?.restoringTransfers) throw new Error('连接恢复中，请稍后重试');
   if (!session?.files) throw new Error('请先连接 SSH 会话');
   const files = session.files;
   if (name === 'sftpArchive') return session.archives.start(payload);
@@ -580,6 +738,8 @@ async function sftpAction(name, payload) {
   if (name === 'sftpRename') return files.rename(payload.path, payload.name);
   if (name === 'sftpRemove') return files.startRemove(payload.paths || [payload.path]);
   if (name === 'sftpCancel') return files.cancel(payload.transferId);
+  if (name === 'sftpPause') return files.pause(payload.transferId);
+  if (name === 'sftpDiscard') return files.discard(payload.transferId);
   if (name === 'sftpUploadPath') return files.upload(localPath(payload.localPath), payload.path, { collision: payload.collision, conflictToken: payload.conflictToken });
   if (name === 'sftpDownloadTo') return files.downloadTo(payload.path, localPath(payload.localPath), { collision: payload.collision, conflictToken: payload.conflictToken });
   if (name === 'sftpUpload' || name === 'sftpUploadFolder') {
@@ -598,7 +758,7 @@ async function sftpAction(name, payload) {
 }
 
 function createWindow() {
-  windowRef = new BrowserWindow({ width: 1440, height: 900, minWidth: 740, minHeight: 540, icon: path.join(__dirname, '../ui/assets', process.platform === 'win32' ? 'icon.ico' : 'window-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#171b21' : '#f7f8fa', title: 'Ternest', titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 9 }, ...(process.platform === 'win32' ? { titleBarOverlay: { color: '#edeff2', symbolColor: '#24282e', height: 32 } } : {}), webPreferences: { additionalArguments: macVpnSystemHelperEnabled ? ['--ternest-mac-vpn-system-helper'] : [], contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
+  windowRef = new BrowserWindow({ width: 1440, height: 900, minWidth: 740, minHeight: 540, icon: path.join(__dirname, '../ui/assets', process.platform === 'win32' ? 'icon.ico' : 'window-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#171b21' : '#f7f8fa', title: 'Ternest', titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 9 }, ...(process.platform === 'win32' ? { titleBarOverlay: { color: '#edeff2', symbolColor: '#24282e', height: 32 } } : {}), webPreferences: { additionalArguments: [`--ternest-system-language=${defaultInterfaceLanguage}`, ...(macVpnSystemHelperEnabled ? ['--ternest-mac-vpn-system-helper'] : [])], contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, '../ui/assets/app-icon.png'));
   windowRef.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   windowRef.webContents.on('will-navigate', event => event.preventDefault());
@@ -612,6 +772,8 @@ function createWindow() {
 }
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  defaultInterfaceLanguage = systemLanguage({ platform: process.platform, env: process.env, locale: app.getPreferredSystemLanguages()[0] || app.getLocale() });
+  interfaceLanguage = defaultInterfaceLanguage;
   vault = new Vault(path.join(app.getPath('userData'), 'vault'));
   vpn = new VpnConnection({ notify: connection => send({ event: 'vpn', ...connection }) });
   preferences = new Preferences(app.getPath('userData'));
@@ -631,14 +793,36 @@ app.whenReady().then(async () => {
   electronSession.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   ipcMain.handle('ternest:action', (event, name, payload) => {
     if (!authorized(event)) return { ok: false, error: '请求来源无效' };
+    if (['disconnect', 'sftpCancel', 'sftpPause'].includes(name)) {
+      workspacePolicy.activity();
+      return action(name, payload).then(data => ({ ok: true, data })).catch(error => ({ ok: false, error: error.message }));
+    }
     if (['checkUpdates', 'sftpList', 'localList', 'sftpArchiveTools', 'sftpArchiveCancel'].includes(name)) return action(name, payload).then(data => ({ok:true, data})).catch(error => ({ok:false, error:error.message}));
     if (!['status', 'sync', 'appearance', 'localTerminalBell', 'forwardList', 'vpnStatus', 'sftpList', 'localList'].includes(name)) workspacePolicy.activity();
-    return enqueue(async () => { try { return { ok: true, data: await action(name, payload) }; } catch (error) { return { ok: false, error: error.message }; } });
+    const target = sessions.get(payload?.sessionId || payload?.id);
+    const generation = target?.generation;
+    return enqueue(async () => { try {
+      if (target && (sessions.get(payload?.sessionId || payload?.id) !== target || target.generation !== generation || target.reconnecting)) throw new Error('连接已中断，原操作已取消');
+      return { ok: true, data: await action(name, payload) };
+    } catch (error) { return { ok: false, error: error.message }; } });
   });
+  ipcMain.on('ternest:network', (event, online) => {
+    if (!authorized(event) || !vault.key || typeof online !== 'boolean') return;
+    for (const [id, session] of sessions) {
+      if (session.kind === 'local') continue;
+      if (online) session.recovery?.wake();
+      else if (session.everConnected) interruptSsh(id, session);
+    }
+  });
+  powerMonitor.on('resume', () => { for (const session of sessions.values()) session.recovery?.wake(); });
   ipcMain.on('ternest:input', (event, id, data) => {
     if (!authorized(event) || !vault.key || typeof data !== 'string' || data.length > 100000) return;
     workspacePolicy.activity();
-    try { const session = sessions.get(id); session?.workspace?.input(); session?.stream?.write(data); } catch (error) { send({ event: 'error', id, message: error.message }); closeSession(id); }
+    try {
+      const session = sessions.get(id);
+      if (session?.zmodem?.active) { if (data.includes('\x03')) session.zmodem.cancel(); return; }
+      session?.workspace?.input(); session?.stream?.write(data);
+    } catch (error) { send({ event: 'error', id, message: error.message }); closeSession(id); }
   });
   ipcMain.on('ternest:resize', (event, id, columns, rows) => {
     if (!authorized(event) || !vault.key || !Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || columns >= 1000 || rows < 1 || rows >= 500) return;

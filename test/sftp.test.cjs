@@ -64,10 +64,11 @@ test('keep both finds available names for files and directories in both directio
   await fs.mkdir(path.join(local, '资料')); await fs.mkdir(path.join(server.home, '资料'));
   await fs.writeFile(path.join(local, '资料', 'child.txt'), 'child');
   const folderConflict = await files.upload(path.join(local, '资料'), '/home', { collision: 'ask' });
-  assert.equal(folderConflict.conflict.canReplace, false);
+  assert.equal(folderConflict.conflict.canReplace, true);
+  assert.equal(folderConflict.conflict.canMerge, true);
   assert.equal((await completed(await files.upload(path.join(local, '资料'), '/home', { collision: 'duplicate' }))).state, 'completed');
   assert.equal(await fs.readFile(path.join(server.home, '资料 (2)', 'child.txt'), 'utf8'), 'child');
-  assert.equal((await files.downloadTo('/home/资料 (2)', server.home, { collision: 'ask' })).conflict.canReplace, false);
+  assert.equal((await files.downloadTo('/home/资料 (2)', server.home, { collision: 'ask' })).conflict.canReplace, true);
   assert.equal((await completed(await files.downloadTo('/home/资料 (2)', local, { collision: 'duplicate' }))).state, 'completed');
   assert.equal(await fs.readFile(path.join(local, '资料 (2) (2)', 'child.txt'), 'utf8'), 'child');
 });
@@ -81,6 +82,8 @@ test('changed destinations are re-confirmed and failed remote replacement restor
   await fs.writeFile(target, 'external update with different size');
   const second = await files.upload(source, '/home', { collision: 'replace', conflictToken: first.conflict.token });
   assert.ok(second.conflict.token); assert.notEqual(second.conflict.token, first.conflict.token);
+  assert.equal(second.conflict.changed, true);
+  assert.ok(second.conflict.changes.includes('size'));
   assert.equal(files.transfers.size, 0);
   const channel = await files.open(); const originalRename = channel.rename;
   channel.rename = function(sourcePath, destination, callback) {
@@ -91,7 +94,8 @@ test('changed destinations are re-confirmed and failed remote replacement restor
   const result = await completed(await files.upload(source, '/home', { collision: 'replace', conflictToken: second.conflict.token }));
   assert.equal(result.state, 'failed');
   assert.equal(await fs.readFile(target, 'utf8'), 'external update with different size');
-  assert.equal((await fs.readdir(server.home)).some(name => name.startsWith('.ternest-')), false);
+  assert.equal((await fs.readdir(server.home)).filter(name => name.endsWith('.part')).length, 1);
+  assert.equal(result.resumable, true);
 });
 
 test('replacement downloads preserve originals on cancellation and refuse a changed destination', { timeout: 20000 }, async context => {
@@ -113,7 +117,7 @@ test('replacement downloads preserve originals on cancellation and refuse a chan
   await fs.writeFile(target, 'external update');
   assert.equal((await done).state, 'failed');
   assert.equal(await fs.readFile(target, 'utf8'), 'external update');
-  assert.equal((await fs.readdir(local)).some(name => name.startsWith('.ternest-')), false);
+  assert.equal((await fs.readdir(local)).filter(name => name.endsWith('.part')).length, 1);
 });
 
 test('SFTP lists Unicode files, navigates directories, renames and recursively removes folders', { timeout: 20000 }, async context => {
@@ -328,7 +332,7 @@ test('canceled downloads preserve destinations and remove local partial files', 
   assert.equal((await fs.readdir(local)).some(name => name.endsWith('.part')), false);
 });
 
-test('disconnect cancels transfers and SFTP permission errors are reported', { timeout: 20000 }, async context => {
+test('disconnect retains transfer progress and SFTP permission errors are reported', { timeout: 20000 }, async context => {
   const { server, files, client, local, updates, completed } = await setup(context, { slowReadMs: 15 });
   await fs.writeFile(path.join(server.home, 'forbidden.txt'), 'restricted');
   const denied = await completed(await files.download(path.posix.join('/home', 'forbidden.txt'), path.join(local, 'denied.txt')));
@@ -341,8 +345,8 @@ test('disconnect cancels transfers and SFTP permission errors are reported', { t
   while (!updates.some(update => update.transferId === transfer.transferId && update.bytes > 0)) await new Promise(resolve => setTimeout(resolve, 10));
   files.close();
   client.destroy();
-  assert.equal((await done).state, 'canceled');
-  assert.equal((await fs.readdir(local)).some(name => name.endsWith('.part')), false);
+  assert.equal((await done).state, 'paused');
+  assert.equal((await fs.readdir(local)).some(name => name.endsWith('.part')), true);
   await assert.rejects(() => files.list('/home'), /断开/);
 });
 
@@ -446,11 +450,11 @@ test('folder upload transfers multiple files concurrently with bounded request a
   for (let index = 0; index < 12; index++) await fs.writeFile(path.join(source, `${index}.txt`), `contents-${index}`);
   const uploaded = await completed(await files.upload(source, '/home'));
   assert.equal(uploaded.state, 'completed', uploaded.error); assert.equal(uploaded.completedFiles, 12);
-  assert.ok(peak > 1 && peak <= 3, `file concurrency: ${peak}`);
+  assert.ok(peak > 3 && peak <= 8, `file concurrency: ${peak}`);
   for (let index = 0; index < 12; index++) assert.equal(await fs.readFile(path.join(server.home, 'small-files', `${index}.txt`), 'utf8'), `contents-${index}`);
 });
 
-test('parallel upload errors drain pending writes before removing temporary files', { timeout: 20000 }, async context => {
+test('parallel upload errors drain pending writes and retain resumable temporary files', { timeout: 20000 }, async context => {
   let writes = 0; let active = 0;
   const { server, local, files, completed } = await setup(context, { beforeWrite: async () => {
     const sequence = ++writes; active++;
@@ -460,7 +464,8 @@ test('parallel upload errors drain pending writes before removing temporary file
   const source = path.join(local, 'failed.bin'); await fs.writeFile(source, Buffer.alloc(1024 * 1024));
   const result = await completed(await files.upload(source, '/home'));
   assert.equal(result.state, 'failed'); assert.equal(active, 0);
-  assert.deepEqual(await fs.readdir(server.home), []);
+  assert.equal((await fs.readdir(server.home)).filter(name => name.endsWith('.part')).length, 1);
+  assert.equal(result.resumable, true);
 });
 
 test('folder removal uses directory entry metadata and bounded parallel deletion with request latency', { timeout: 20000 }, async context => {
@@ -476,4 +481,78 @@ test('folder removal uses directory entry metadata and bounded parallel deletion
   assert.ok(peak > 1 && peak <= 8, `delete concurrency: ${peak}`);
   assert.equal(stats, 35);
   await assert.rejects(fs.access(path.join(server.home, 'many')));
+});
+
+test('sibling upload directories and removal subtrees share bounded parallel batches', { timeout: 20000 }, async context => {
+  let activeCreates = 0; let peakCreates = 0; let activeRemovals = 0; let peakRemovals = 0;
+  const { server, local, files, completed } = await setup(context, { beforeRequest: async event => {
+    if (event === 'MKDIR') { activeCreates++; peakCreates = Math.max(peakCreates, activeCreates); }
+    else if (event === 'RMDIR') { activeRemovals++; peakRemovals = Math.max(peakRemovals, activeRemovals); }
+    else return;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    if (event === 'MKDIR') activeCreates--; else activeRemovals--;
+  } });
+  const source = path.join(local, 'siblings'); await fs.mkdir(source);
+  for (let index = 0; index < 16; index++) {
+    const child = path.join(source, `${index}`); await fs.mkdir(child);
+    await fs.writeFile(path.join(child, 'item'), `contents-${index}`);
+  }
+  const result = await completed(await files.upload(source, '/home'));
+  assert.equal(result.state, 'completed', result.error);
+  assert.ok(peakCreates > 3 && peakCreates <= 8, `mkdir concurrency: ${peakCreates}`);
+  for (let index = 0; index < 16; index++) assert.equal(await fs.readFile(path.join(server.home, 'siblings', `${index}`, 'item'), 'utf8'), `contents-${index}`);
+  await files.remove('/home/siblings');
+  assert.ok(peakRemovals > 1 && peakRemovals <= 8, `rmdir concurrency: ${peakRemovals}`);
+  assert.deepEqual(await fs.readdir(server.home), []);
+});
+
+test('canceling folder preparation reports immediately and drains directory requests before cleanup', { timeout: 20000 }, async context => {
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  let entered; const waiting = new Promise(resolve => { entered = resolve; });
+  let opened = 0;
+  const { server, local, files, completed, updates } = await setup(context, { beforeRequest: async (event, args) => {
+    if (event === 'OPEN') opened++;
+    if (event === 'MKDIR' && args[0].endsWith('/child')) { entered(); await gate; }
+  } });
+  context.after(() => release());
+  const source = path.join(local, 'cancel-preparation');
+  await fs.mkdir(path.join(source, 'child'), { recursive: true });
+  await fs.writeFile(path.join(source, 'child', 'keep'), 'source stays intact');
+  const transfer = await files.upload(source, '/home'); const done = completed(transfer);
+  await waiting;
+  assert.equal(files.cancel(transfer.transferId).canceled, true);
+  assert.equal(updates.filter(item => item.transferId === transfer.transferId).at(-1).cancelRequested, true);
+  release(); const result = await done;
+  assert.equal(result.state, 'canceled', result.error); assert.equal(opened, 0);
+  assert.deepEqual(await fs.readdir(server.home), []);
+  assert.equal(await fs.readFile(path.join(source, 'child', 'keep'), 'utf8'), 'source stays intact');
+});
+
+test('canceling a folder upload shows cleanup progress while preserving the existing target', { timeout: 20000 }, async context => {
+  let releaseWrite; const writes = new Promise(resolve => { releaseWrite = resolve; });
+  let firstWrite; const writing = new Promise(resolve => { firstWrite = resolve; });
+  let releaseRemove; const removals = new Promise(resolve => { releaseRemove = resolve; });
+  let firstRemove; const cleaning = new Promise(resolve => { firstRemove = resolve; });
+  const { server, local, files, updates, completed } = await setup(context, {
+    beforeWrite: async () => { firstWrite(); await writes; },
+    beforeRemove: async remote => { if (remote.includes('.ternest-upload-')) { firstRemove(); await removals; } }
+  });
+  context.after(() => { releaseWrite(); releaseRemove(); });
+  const source = path.join(local, 'cancel-transfer'); await fs.mkdir(source);
+  for (let index = 0; index < 12; index++) await fs.writeFile(path.join(source, `${index}.txt`), `payload-${index}`);
+  await fs.mkdir(path.join(server.home, 'cancel-transfer'));
+  await fs.writeFile(path.join(server.home, 'cancel-transfer', 'original'), 'keep original');
+  const confirmation = await files.upload(source, '/home', { collision: 'ask' });
+  const transfer = await files.upload(source, '/home', { collision: 'replace', conflictToken: confirmation.conflict.token });
+  const done = completed(transfer); await writing;
+  files.cancel(transfer.transferId);
+  assert.equal(updates.filter(item => item.transferId === transfer.transferId).at(-1).cancelRequested, true);
+  releaseWrite(); await cleaning;
+  const update = updates.filter(item => item.transferId === transfer.transferId).at(-1);
+  assert.equal(update.stage, 'cleaning'); assert.equal(update.state, 'running');
+  assert.ok((await files.list('/home')).entries.some(item => item.name === 'cancel-transfer'));
+  releaseRemove(); const result = await done;
+  assert.equal(result.state, 'canceled', result.error); assert.equal(result.resumable, false);
+  assert.deepEqual(await fs.readdir(server.home), ['cancel-transfer']);
+  assert.equal(await fs.readFile(path.join(server.home, 'cancel-transfer', 'original'), 'utf8'), 'keep original');
 });

@@ -3,12 +3,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { startSftpServer } = require('../test/helpers/sftp-server.cjs');
+const { launchPackagedApp } = require('./helpers/packaged-app.cjs');
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-conflicts-'));
   const local = path.join(root, 'local');
   await fs.mkdir(local);
-  const server = await startSftpServer();
+  const server = await startSftpServer({ slowReadMs: 5, beforeWrite: async () => new Promise(resolve => setTimeout(resolve, 15)) });
   const fixtures = [['alpha10.txt', 10, '2023-01-01'], ['alpha2.log', 20, '2021-01-01'], ['beta.txt', 3, '2022-01-01']];
   for (const directory of [local, server.home]) {
     await fs.mkdir(path.join(directory, 'folder'));
@@ -21,10 +22,11 @@ async function main() {
   let app;
   try {
     const profile = path.join(root, 'profile');
-    app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${profile}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: profile }, timeout: 60000 });
+    app = process.env.TERNEST_TEST_EXECUTABLE ? await launchPackagedApp(process.env.TERNEST_TEST_EXECUTABLE, profile) : await electron.launch({ args: [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: profile }, timeout: 60000 });
     const page = await app.firstWindow();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.waitForSelector('#content > *');
+    if (process.env.TERNEST_TEST_EXECUTABLE) await page.evaluate(() => window.ternestI18n.set('zh-CN'));
     async function call(action, payload) {
       const result = await page.evaluate(({ action, payload }) => window.ternest.call(action, payload), { action, payload });
       if (!result.ok) throw new Error(result.error); return result.data;
@@ -103,17 +105,42 @@ async function main() {
     await upload(); await page.locator('.file-conflict-dialog [value=duplicate]').click();
     await expect.poll(() => fs.readFile(path.join(server.home, 'alpha10 (2).txt'), 'utf8').catch(() => '')).toBe('A'.repeat(10));
     await fs.writeFile(localFile, 'replaced from local');
+    await fs.utimes(localFile, new Date('1980-01-01T00:00:00Z'), new Date('1980-01-01T00:00:00Z'));
     await upload(); await page.locator('.file-conflict-dialog [value=replace]').click();
     await expect.poll(() => fs.readFile(remoteFile, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; })).toBe('replaced from local');
+    await upload();
+    await fs.writeFile(remoteFile, 'first external update');
+    await page.locator('.file-conflict-dialog [value=replace]').click();
+    await expect(page.locator('.file-conflict-dialog')).toContainText('目标项目在确认后发生变化');
+    await fs.writeFile(remoteFile, 'second external update with different size');
+    await page.locator('.file-conflict-dialog [value=replace]').click();
+    await expect(page.locator('.file-transfer').first()).toHaveAttribute('data-state', 'failed');
+    await expect(page.locator('.file-transfer').first()).toContainText('目标项目持续变化，已停止传输');
+    await expect(page.locator('.file-conflict-dialog')).toHaveCount(0);
+    expect(await fs.readFile(remoteFile, 'utf8')).toBe('second external update with different size');
+    expect((await fs.readdir(server.home)).some(name => name.startsWith('.ternest-'))).toBe(false);
+    await upload(); await page.locator('.file-conflict-dialog [value=replace]').click();
+    await expect.poll(() => fs.readFile(remoteFile, 'utf8').catch(() => '')).toBe('replaced from local');
     await fs.writeFile(remoteFile, 'downloaded from server');
     await download(); await page.locator('.file-conflict-dialog [value=replace]').click();
     await expect.poll(() => fs.readFile(localFile, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; })).toBe('downloaded from server');
     await download(); await page.locator('.file-conflict-dialog [value=duplicate]').click();
     await expect.poll(() => fs.readFile(path.join(local, 'alpha10 (2).txt'), 'utf8').catch(() => '')).toBe('downloaded from server');
+    await fs.writeFile(path.join(local, 'folder', 'incoming'), 'new folder content');
+    await fs.writeFile(path.join(server.home, 'folder', 'only-target'), 'keep on merge');
     await left.locator('.file-name').filter({ hasText: /^folder$/ }).click();
     await left.getByRole('button', { name: '上传到右侧', exact: true }).click();
-    await expect(page.locator('.file-conflict-dialog [value=replace]')).toBeDisabled();
-    await page.locator('.file-conflict-dialog [value=skip]').click();
+    await expect(page.locator('.file-conflict-dialog [value=replace]')).toBeEnabled();
+    await expect(page.locator('.file-conflict-dialog [value=merge]')).toBeEnabled();
+    await expect(page.locator('.file-conflict-dialog')).toContainText('合并保留目标独有文件');
+    await page.locator('.file-conflict-dialog [value=merge]').click();
+    await expect.poll(() => fs.readFile(path.join(server.home, 'folder', 'incoming'), 'utf8').catch(() => '')).toBe('new folder content');
+    expect(await fs.readFile(path.join(server.home, 'folder', 'only-target'), 'utf8')).toBe('keep on merge');
+    await expect.poll(() => page.evaluate(() => activeFileJobs.size + startingFileJobs)).toBe(0);
+    await left.getByRole('button', { name: '上传到右侧', exact: true }).click();
+    await page.locator('.file-conflict-dialog [value=replace]').click();
+    await expect.poll(() => fs.access(path.join(server.home, 'folder', 'only-target')).then(() => false, () => true)).toBe(true);
+    await expect.poll(() => page.evaluate(() => activeFileJobs.size + startingFileJobs)).toBe(0);
     await left.locator('[data-file-all]').check();
     await left.getByRole('button', { name: '上传到右侧', exact: true }).click();
     await expect(page.locator('.file-conflict-dialog')).toBeVisible();
@@ -131,14 +158,44 @@ async function main() {
     await page.evaluate(() => { window.ternestI18n.set('en'); window.ternestTheme.set('dark'); });
     await file(left).click(); await left.getByRole('button', { name: 'Upload to right pane', exact: true }).click();
     await expect(page.locator('.file-conflict-dialog [value=duplicate]')).toHaveText('Keep both');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 700));
+    if (app.setContentSize) await app.setContentSize(page, 740, 700);
+    else await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 700));
     expect(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await fs.mkdir(path.resolve(__dirname, '../artifacts'), { recursive: true });
     await page.screenshot({ path: path.resolve(__dirname, '../artifacts/sftp-conflict-740.png'), scale: 'css' });
     await page.locator('.file-conflict-dialog [value=skip]').click();
     await expect(page.locator('.file-transfer').first()).toContainText('Skipped');
+
+    await left.locator('.file-name').filter({ hasText: /^folder$/ }).click();
+    await left.getByRole('button', { name: 'Upload to right pane', exact: true }).click();
+    await expect(page.locator('.file-conflict-dialog [value=merge]')).toHaveText('Merge');
+    expect(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.screenshot({ path: path.resolve(__dirname, '../artifacts/sftp-folder-conflict-740.png'), scale: 'css' });
+    await page.locator('.file-conflict-dialog [value=skip]').click();
+
+    const resumeBytes = require('node:crypto').randomBytes(4 * 1024 * 1024 + 31);
+    const resumeFile = path.join(local, 'resume-upload.bin'); await fs.writeFile(resumeFile, resumeBytes);
+    await page.evaluate(file => enqueueFileJobs(state.activeSession, 'local', [file], '/home'), resumeFile);
+    await expect.poll(() => page.evaluate(() => [...fileTransfers.values()].some(item => item.name === 'resume-upload.bin' && item.state === 'running' && item.bytes > 0))).toBe(true);
+    const record = page.locator('.file-transfer').filter({ hasText: 'resume-upload.bin' }).first();
+    await record.locator('[data-file-action=pause]').click();
+    await expect(record).toHaveAttribute('data-state', 'paused');
+    await expect(record).toContainText('Progress saved');
+    expect(await fs.access(path.join(server.home, 'resume-upload.bin')).then(() => true, () => false)).toBe(false);
+    await page.screenshot({ path: path.resolve(__dirname, '../artifacts/sftp-paused-740.png'), scale: 'css' });
+    await record.locator('[data-file-action=resume]').click();
+    await expect.poll(() => fs.readFile(path.join(server.home, 'resume-upload.bin')).then(bytes => bytes.equals(resumeBytes), () => false)).toBe(true);
+    await expect(page.locator('.file-transfer').filter({ hasText: 'resume-upload.bin' }).first()).toHaveAttribute('data-state', 'completed');
+    const downloads = path.join(local, 'resumed-downloads'); await fs.mkdir(downloads);
+    await page.evaluate(directory => enqueueFileJobs(state.activeSession, 'remote', ['/home/resume-upload.bin'], directory), downloads);
+    await expect.poll(() => page.evaluate(() => [...fileTransfers.values()].some(item => item.name === 'resume-upload.bin' && item.direction === 'download' && item.state === 'running' && item.bytes > 0))).toBe(true);
+    const downloadRecord = page.locator('.file-transfer').filter({ hasText: 'Download resume-upload.bin' }).first();
+    await downloadRecord.locator('[data-file-action=pause]').click();
+    await expect(downloadRecord).toHaveAttribute('data-state', 'paused');
+    await downloadRecord.locator('[data-file-action=resume]').click();
+    await expect.poll(() => fs.readFile(path.join(downloads, 'resume-upload.bin')).then(bytes => bytes.equals(resumeBytes), () => false)).toBe(true);
     expect(errors).toEqual([]);
-    console.log(JSON.stringify({ result: 'passed', checks: ['name, date, type and numeric size sorting in both panes', 'folders first, keyboard sort and independent state after refresh', 'plain and filtered item counts', 'upload and download replace or keep both', 'skip and batch stop', 'folder replacement disabled', 'lock closes prompts and resumes safely', 'English dark 740px conflict dialog'], screenshot: 'artifacts/sftp-conflict-740.png' }, null, 2));
+    console.log(JSON.stringify({ result: 'passed', checks: ['name, date, type and numeric size sorting in both panes', 'folders first, keyboard sort and independent state after refresh', 'plain and filtered item counts', 'upload and download replace or keep both', 'replacement accepts a source timestamp from 1980', 'changed destination explains why confirmation is required again', 'repeated changes stop without touching the destination; a stable retry succeeds', 'skip and batch stop', 'folder merge preserves destination-only files; replace removes old contents', 'lock closes prompts and resumes safely', 'English dark 740px five-choice folder conflict dialog', 'upload and download Pause/Resume buttons with byte-for-byte integrity'], screenshot: 'artifacts/sftp-paused-740.png' }, null, 2));
   } finally { if (app) await app.close(); await server.close(); await fs.rm(root, { recursive: true, force: true }); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

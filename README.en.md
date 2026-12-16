@@ -48,7 +48,19 @@ On Windows, use `Setup.exe` for the installation wizard or `Portable.exe` to run
 
 Linux x64 packages include AppImage and deb. A graphical desktop and an available system keyring (GNOME Secret Service or KWallet) are required. Make the AppImage executable before running; FUSE 2 support is required. On Debian/Ubuntu use `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`. The app refuses plaintext fallback when secure storage is unavailable. VPN connections are not supported on Linux.
 
+## v1.0.4 candidate: connection recovery and file transfers (unreleased)
+
+After a network failure, SSH tabs stay open for a fixed 60-second reconnection window. Unfinished SFTP files and folders resume automatically after validating unchanged sources, destinations and partial content. Expiry closes the tab and cancels unfinished work; later connectivity cannot revive it. Explicit exits and manual closes end immediately. Commands and other file operations are not replayed, and completed changes are not rolled back. Locking cancels recovery; remote partial files may need manual cleanup after an outage. This behavior is unreleased and is absent from earlier local packages. See [session recovery](docs/help/hosts.md).
+
+SSH terminals support server-side lrzsz `rz` uploads and `sz` downloads. Drop files or folders into the terminal to upload via SFTP directly to the current terminal folder, with no directory confirmation. File and folder name conflicts still show the conflict dialog. All three show progress and retained results below the terminal and share activity records with SFTP. The panel fits the latest three records; scroll down for older records. The server must provide lrzsz. ZMODEM supports regular files smaller than 4 GiB, without protocol resume; use SFTP for folders and resumable transfers. This feature has not been released; public downloads remain at v1.0.3.
+
+The candidate also improves folder uploads, recursive deletion and cancellation. Matching folders can be replaced or merged, with fresh approval when a destination changes. It fixes Enter submission in the macOS VPN administrator dialog and OpenVPN disconnects while waiting for credentials. See the [v1.0.4 candidate release notes](docs/releases/1.0.4.md) for changes, the six-package plan and validation limits.
+
+Windows 11 x64 VM checks cover Setup/Portable, native terminals, OpenVPN connection and DNS restoration, ordinary uninstall and actual adapter outages. Linux coverage is limited to specified container checks, including GUI, native terminal and real GNOME keyring; default sandbox/FUSE acceptance is deferred. Apple Silicon hardware acceptance was waived by the user. Windows WireGuard real connections are deferred because no usable server/configuration is available. These results retain their individual scope and do not imply complete cross-platform end-to-end acceptance.
+
 ## Getting started
+
+In the v1.0.4 development version, the interface follows the system language until you choose a language manually: Chinese locales use Chinese; all other locales default to English. Linux checks `LC_ALL`, `LC_MESSAGES`, then `LANG`. Choose Chinese or English in Settings → Appearance → Language; this device preference takes priority over the system language. The current public v1.0.3 release still requires switching to English manually.
 
 1. Start directly in the host list. Workspace locking is off by default. Enable it in Settings to set a device password of at least **6 characters** and a security question.
 2. Add a host with its address, port, username, and authentication method. You can leave the host password unsaved and enter it when connecting.
@@ -98,7 +110,7 @@ Your provider must allow exporting compatible profiles. Ternest supplies no VPN 
 
 On macOS, an app dialog requests the local administrator password for the current authorization only. It is not saved, and this flow does not support Touch ID. Windows uses system UAC. The retained macOS system helper is disabled by default and requires signing, notarization, and hardware validation before explicit enablement; see the [helper documentation](docs/mac-vpn-helper.md).
 
-VPN passwords enter encrypted storage and later resource backups only when Save password is selected. Unsaved passwords are cleared on locking or exit. WireGuard's “Tunnel enabled” state indicates local configuration, not a completed peer handshake. There is no kill switch. Scripts, plugins, and external credential files are not supported. Full end-to-end testing with real VPN servers, system authorization, routing, and DNS remains outstanding.
+VPN passwords enter encrypted storage and later resource backups only when Save password is selected. Unsaved passwords are cleared on locking or exit. WireGuard's “Tunnel enabled” state indicates local configuration, not a completed peer handshake. There is no kill switch. Scripts, plugins, and external credential files are not supported. The user confirmed successful macOS administrator authorization and VPN connection using Enter in the password dialog. Other protocols, platforms, and routing/DNS combinations have not received full end-to-end validation; see the [verification record](docs/verification.md).
 
 ## Data and security
 
@@ -137,13 +149,15 @@ npm run dist:win -- --x64
 npm run dist:linux
 ```
 
+The v1.0.4 development version adds a native OpenSSH transfer check: run `npm run test:sftp-openssh` on macOS/Linux with `sshd` and `ssh-keygen` available. Add `-- --large` to verify uploads, downloads and SHA-256 for a file larger than 4 GiB; reserve at least 13 GiB of temporary space. Tests use loopback networking and temporary configurations and keys without changing system SSH settings. They do not replace validation on other systems, actual sleep/wake or network changes.
+
 Building on the target operating system is recommended. The desktop build workflow runs manually or on `v*` tags, producing Actions artifacts without publishing a Release. Packages go to `dist/`; names include the version, system, architecture, and Windows package type automatically.
 
 Linux builds run on Linux x64, rebuild native modules for Electron and produce AppImage and deb packages. The separate `Build Linux release packages` workflow accepts a source tag and verifies the native terminal. See the [release procedure](docs/releasing.md) for the complete platform and documentation requirements.
 
 Desktop checks include `test:ui`, `test:vpn`, `test:sftp`, `test:forwarding`, and `test:terminal-settings`. They use isolated data and require a desktop session and local port access. Run `npm run docs:screenshots` to refresh documentation screenshots and `npm run build:icons` to regenerate platform icons from the official SVG. macOS builds verify deep strict code signatures; this does not constitute Apple notarization.
 
-Jump hosts, SOCKS dynamic forwarding, UDP forwarding, Mosh, serial connections, and team permissions are not implemented. SFTP has no resume, remote editing, or permission editing. Name conflicts offer Stop, Skip, confirmed replacement of regular files, or Keep both; folders and symbolic links cannot be replaced directly. Recursive transfers do not follow symlinks or preserve source permissions and timestamps.
+Jump hosts, SOCKS dynamic forwarding, UDP forwarding, Mosh, serial connections, and team permissions are not implemented. SFTP has no remote editing or permission editing. The v1.0.4 development version adds pause/resume for file and folder uploads/downloads. Name conflicts offer Stop, Skip, Replace or Keep both; matching folders also offer Merge, which keeps destination-only files and overwrites matching regular files. Replacing a folder removes its old contents. Symbolic links cannot be replaced or merged. The current public v1.0.3 release does not include resume or folder replacement/merging. Recursive transfers do not follow symlinks or preserve source permissions and timestamps.
 
 Both SFTP panes independently sort by name, modification time, type, or size in either direction, with folders first. The footer shows the item count normally, or visible and total counts when filtered. There is no pagination; up to 5,000 entries load at once.
 
