@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { startSftpServer } = require('../test/helpers/sftp-server.cjs');
+const { closeTestApplication } = require('./electron-close.cjs');
 
 async function main() {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-workbench-')));
@@ -259,11 +260,14 @@ async function main() {
   } finally {
     releaseReads?.();
     console.log('SFTP workbench cleanup: closing isolated application');
-    if (app) await app.close();
-    console.log('SFTP workbench cleanup: closing loopback server');
-    await server.close();
-    await fs.rm(root, { recursive: true, force: true });
-    console.log('SFTP workbench cleanup: complete');
+    try {
+      if (app) await closeTestApplication(app);
+    } finally {
+      console.log('SFTP workbench cleanup: closing loopback server');
+      await server.close();
+      await fs.rm(root, { recursive: true, force: true });
+      console.log('SFTP workbench cleanup: complete');
+    }
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

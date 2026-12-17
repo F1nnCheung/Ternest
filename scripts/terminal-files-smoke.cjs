@@ -12,11 +12,12 @@ async function main() {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-terminal-files-')));
   const local = path.join(root, 'local'), downloads = path.join(root, 'downloads');
   await fs.mkdir(local); await fs.mkdir(downloads);
-  const server = await startSftpServer({ interactiveShell: '/bin/bash', binaryShell: true, beforeWrite: async () => new Promise(resolve => setTimeout(resolve, 10)) });
+  let shellTail = Buffer.alloc(0);
+  const server = await startSftpServer({ interactiveShell: '/bin/bash', binaryShell: true, beforeWrite: async () => new Promise(resolve => setTimeout(resolve, 10)), onShellOutput: bytes => { shellTail = Buffer.concat([shellTail, Buffer.from(bytes)]).subarray(-1024); } });
   let app, page;
   const errors = [];
   try {
-    app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${path.join(root, 'profile')}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: path.join(root, 'profile') }, timeout: 60000 });
+    app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${path.join(root, 'profile')}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: path.join(root, 'profile'), TERNEST_TEST_ZMODEM_DIAGNOSTIC: '1' }, timeout: 60000 });
     page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
     await page.waitForSelector('#content > *');
     await page.evaluate(() => window.ternestI18n.set('zh-CN'));
@@ -132,7 +133,8 @@ async function main() {
   } catch (error) {
     const files = await Promise.all((await fs.readdir(downloads)).map(async name => ({ name, bytes: (await fs.stat(path.join(downloads, name))).size })));
     const progress = await page?.locator('#terminal-file-progress').textContent().catch(() => null);
-    console.error(JSON.stringify({ diagnostic: 'terminal file transfer failed', errors, files, progress }));
+    const protocol = await app?.evaluate(() => globalThis.ternestTestZmodemFailure).catch(() => null);
+    console.error(JSON.stringify({ diagnostic: 'terminal file transfer failed', errors, files, progress, protocol, isolatedShellTailHex: shellTail.toString('hex') }));
     throw error;
   } finally {
     console.log('Terminal files cleanup: closing isolated application');

@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, beforeList, beforeRemove, beforeRequest, interactiveShell, binaryShell = false, execCommands = false, execPath } = {}) {
+async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, beforeList, beforeRemove, beforeRequest, interactiveShell, binaryShell = false, onShellOutput, execCommands = false, execPath } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-sftp-server-')));
   const home = path.join(root, 'home');
   await fs.mkdir(home);
@@ -61,7 +61,7 @@ async function startSftpServer({ slowReadMs = 0, beforeRead, beforeWrite, before
         if (!interactiveShell) { channel.write('SFTP_TEST_SHELL\r\n'); return; }
         const terminal = require('node-pty').spawn(interactiveShell, ['--noprofile', '--norc', '-i'], { ...(binaryShell ? { encoding: null } : {}), name: 'xterm-256color', cols: 100, rows: 30, cwd: home, env: { ...process.env, SHELL: interactiveShell, TERM: 'xterm-256color', HISTFILE: '/dev/null', PS1: 'TERNEST_TEST> ' } });
         terminals.add(terminal);
-        terminal.onData(data => channel.write(data));
+        terminal.onData(data => { onShellOutput?.(data); channel.write(data); });
         terminal.onExit(({ exitCode }) => { terminals.delete(terminal); channel.exit(exitCode || 0); channel.end(); });
         channel.on('data', data => terminal.write(binaryShell ? data : data.toString()));
         channel.on('close', () => { if (terminals.delete(terminal)) terminal.kill(); });
