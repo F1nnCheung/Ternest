@@ -1,6 +1,7 @@
 name: Verify public v1.0.4 downloads
 on:
-  workflow_dispatch:
+  push:
+    branches: ['codex/verify-public-1.0.4-20261217']
 permissions:
   contents: read
 jobs:
