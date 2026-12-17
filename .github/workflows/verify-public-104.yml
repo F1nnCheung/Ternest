@@ -1,0 +1,43 @@
+name: Verify public v1.0.4 downloads
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download every public asset anonymously and verify complete SHA-256
+        shell: python
+        run: |
+          import hashlib, json, pathlib, urllib.request
+          expected = json.loads("[{\"name\":\"SHA256SUMS.txt\",\"bytes\":590,\"sha256\":\"8e39808d77b3df3cfc45c48fe2829048ac762033d8f08afaa189880f30f97653\"},{\"name\":\"Ternest-1.0.4-Linux-x64.AppImage\",\"bytes\":118580177,\"sha256\":\"3be6e6959711ea8fce8452fbbb033987e999385d982c1ef86464ade755f09e71\"},{\"name\":\"Ternest-1.0.4-Linux-x64.deb\",\"bytes\":92382920,\"sha256\":\"cae6bd3cdb34e4a65716277f8319df2561ae3ae923bab223577a1b8a2ddfb03b\"},{\"name\":\"Ternest-1.0.4-Windows-x64-Portable.exe\",\"bytes\":96716918,\"sha256\":\"f1039d94fd9474e76c78cc4d2e526ed1383718878b0cf1d17a27df51b89a2653\"},{\"name\":\"Ternest-1.0.4-Windows-x64-Setup.exe\",\"bytes\":107290354,\"sha256\":\"d49e9b0f86913f4cb4861f24b99bee48a6a6218a49c53c1cd427d56df1552259\"},{\"name\":\"Ternest-1.0.4-macOS-arm64.dmg\",\"bytes\":114788317,\"sha256\":\"1afc1442f36639412c39c2acc367c978a06cee3adffc54c705336969ad08f2d0\"},{\"name\":\"Ternest-1.0.4-macOS-x64.dmg\",\"bytes\":121970229,\"sha256\":\"7b6884166135546c1162c53b51db49fdbf71473651fcda386f76528999ecfcca\"}]")
+          headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'Ternest-public-cloud-verification'}
+          with urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/F1nnCheung/Ternest/releases/latest', headers=headers), timeout=30) as response:
+              release = json.load(response)
+          assert release['tag_name'] == 'v1.0.4' and not release['draft'] and not release['prerelease']
+          assert release['target_commitish'] == '7515678ca33b554aeb770d97454d55741ea545d4' and len(release['assets']) == 7
+          results = []
+          for asset in expected:
+              remote = next(a for a in release['assets'] if a['name'] == asset['name'])
+              assert remote['state'] == 'uploaded' and remote['size'] == asset['bytes'] and remote['digest'] == 'sha256:' + asset['sha256']
+              url = 'https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/' + asset['name']
+              assert remote['browser_download_url'] == url
+              digest = hashlib.sha256(); size = 0
+              with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Ternest-public-cloud-verification'}), timeout=120) as response:
+                  assert response.status == 200
+                  while True:
+                      chunk = response.read(1024 * 1024)
+                      if not chunk: break
+                      size += len(chunk); digest.update(chunk)
+              assert size == asset['bytes'] and digest.hexdigest() == asset['sha256'], asset['name']
+              results.append({**asset, 'result': 'passed', 'url': url})
+              print(json.dumps(results[-1]), flush=True)
+          report = {'sourceCommit': '7515678ca33b554aeb770d97454d55741ea545d4', 'result': 'passed', 'anonymous': True, 'environment': 'GitHub-hosted Ubuntu runner', 'transport': 'public browser download URLs', 'assets': results}
+          pathlib.Path('public-download-verification.json').write_text(json.dumps(report, indent=2) + '\n')
+          
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-v1.0.4-download-verification
+          path: public-download-verification.json
