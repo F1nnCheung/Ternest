@@ -29,16 +29,16 @@ Screenshots come from the current application and use fictional `example.com` co
 
 ## Install and download
 
-Current release: **v1.0.3**, with macOS, Windows and Linux packages.
+Current release: **v1.0.4**, with macOS, Windows and Linux packages.
 
 | System and processor | Package name |
 | --- | --- |
-| macOS Intel (x64) | [Ternest-1.0.3-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-x64.dmg) |
-| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.3-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-arm64.dmg) |
-| Windows x64 installer | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
-| Windows x64 portable | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
-| Linux x64 AppImage | [Ternest-1.0.3-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.AppImage) |
-| Linux x64 Debian / Ubuntu | [Ternest-1.0.3-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.deb) |
+| macOS Intel (x64) | [Ternest-1.0.4-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-macOS-x64.dmg) |
+| macOS Apple Silicon (M series, arm64) | [Ternest-1.0.4-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-macOS-arm64.dmg) |
+| Windows x64 installer | [Ternest-1.0.4-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Windows-x64-Setup.exe) |
+| Windows x64 portable | [Ternest-1.0.4-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Windows-x64-Portable.exe) |
+| Linux x64 AppImage | [Ternest-1.0.4-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Linux-x64.AppImage) |
+| Linux x64 Debian / Ubuntu | [Ternest-1.0.4-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Linux-x64.deb) |
 
 Download installers from the [latest official release](https://github.com/F1nnCheung/Ternest/releases/latest), or browse [past releases](https://github.com/F1nnCheung/Ternest/releases). Use the attached `SHA256SUMS.txt` to verify file integrity. Packages are not committed to the source repository.
 
@@ -46,21 +46,21 @@ On macOS, open the DMG and drag the app to Applications. Current builds use ad-h
 
 On Windows, use `Setup.exe` for the installation wizard or `Portable.exe` to run without installation. Current packages are unsigned. See the [verification record](docs/verification.md) for the limits of Apple Silicon and Windows hardware testing.
 
-Linux x64 packages include AppImage and deb. A graphical desktop and an available system keyring (GNOME Secret Service or KWallet) are required. Make the AppImage executable before running; FUSE 2 support is required. On Debian/Ubuntu use `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`. The app refuses plaintext fallback when secure storage is unavailable. VPN connections are not supported on Linux.
+Linux x64 packages include AppImage and deb. A graphical desktop and an available system keyring (GNOME Secret Service or KWallet) are required. Make the AppImage executable before running; FUSE 2 support is required. On Debian/Ubuntu use `sudo apt install ./Ternest-1.0.4-Linux-x64.deb`. The app refuses plaintext fallback when secure storage is unavailable. VPN connections are not supported on Linux.
 
-## v1.0.4 candidate: connection recovery and file transfers (unreleased)
+## v1.0.4: connection recovery and file transfers
 
-After a network failure, SSH tabs stay open for a fixed 60-second reconnection window. Unfinished SFTP files and folders resume automatically after validating unchanged sources, destinations and partial content. Expiry closes the tab and cancels unfinished work; later connectivity cannot revive it. Explicit exits and manual closes end immediately. Commands and other file operations are not replayed, and completed changes are not rolled back. Locking cancels recovery; remote partial files may need manual cleanup after an outage. This behavior is unreleased and is absent from earlier local packages. See [session recovery](docs/help/hosts.md).
+After a network failure, SSH tabs stay open for a fixed 60-second reconnection window. Unfinished SFTP files and folders resume automatically after validating unchanged sources, destinations and partial content. Expiry closes the tab and cancels unfinished work; later connectivity cannot revive it. Explicit exits and manual closes end immediately. Commands and other file operations are not replayed, and completed changes are not rolled back. Locking cancels recovery; remote partial files may need manual cleanup after an outage. See [session recovery](docs/help/hosts.md).
 
-SSH terminals support server-side lrzsz `rz` uploads and `sz` downloads. Drop files or folders into the terminal to upload via SFTP directly to the current terminal folder, with no directory confirmation. File and folder name conflicts still show the conflict dialog. All three show progress and retained results below the terminal and share activity records with SFTP. The panel fits the latest three records; scroll down for older records. The server must provide lrzsz. ZMODEM supports regular files smaller than 4 GiB, without protocol resume; use SFTP for folders and resumable transfers. This feature has not been released; public downloads remain at v1.0.3.
+SSH terminals support server-side lrzsz `rz` uploads and `sz` downloads. Drop files or folders into the terminal to upload via SFTP directly to the current terminal folder, with no directory confirmation. File and folder name conflicts still show the conflict dialog. All three show progress and retained results below the terminal and share activity records with SFTP. The panel fits the latest three records; scroll down for older records. The server must provide lrzsz. ZMODEM supports regular files smaller than 4 GiB, without protocol resume; use SFTP for folders and resumable transfers.
 
-The candidate also improves folder uploads, recursive deletion and cancellation. Matching folders can be replaced or merged, with fresh approval when a destination changes. It fixes Enter submission in the macOS VPN administrator dialog and OpenVPN disconnects while waiting for credentials. See the [v1.0.4 candidate release notes](docs/releases/1.0.4.md) for changes, the six-package plan and validation limits.
+v1.0.4 also improves folder uploads, recursive deletion and cancellation. Matching folders can be replaced or merged, with fresh approval when a destination changes. It fixes Enter submission in the macOS VPN administrator dialog and OpenVPN disconnects while waiting for credentials. See the [v1.0.4 release notes](docs/releases/1.0.4.md) for changes, the six packages and validation limits.
 
-The December 17 native candidates were built on their target systems. Six-package source, version, architecture, integrity and unified checksum checks passed, along with automated checks and packaged SFTP recovery on both macOS architectures, mounted Intel Vim layout checks, Windows native CI and Linux packaged native-shell checks. Earlier Windows installer/launcher, OpenVPN/DNS/uninstall/adapter and Linux container GUI/real GNOME keyring results retain their original candidate scope. Apple Silicon user hardware acceptance was waived. Normal Linux desktop sandbox/FUSE and Windows WireGuard real connections remain deferred. See the [candidate release notes](docs/releases/1.0.4.md) for exact scopes; automated checks do not imply complete hardware acceptance.
+The December 17 native candidates were built on their target systems. Six-package source, version, architecture, integrity and unified checksum checks passed, along with automated checks and packaged SFTP recovery on both macOS architectures, mounted Intel Vim layout checks, Windows native CI and Linux packaged native-shell checks. Earlier Windows installer/launcher, OpenVPN/DNS/uninstall/adapter and Linux container GUI/real GNOME keyring results retain their original candidate scope. Apple Silicon user hardware acceptance was waived. Normal Linux desktop sandbox/FUSE and Windows WireGuard real connections remain unverified. The maintainer explicitly approved this release with those limits; neither check is counted as passed. See the [release notes](docs/releases/1.0.4.md) for exact scopes; automated checks do not imply complete hardware acceptance.
 
 ## Getting started
 
-In the v1.0.4 development version, the interface follows the system language until you choose a language manually: Chinese locales use Chinese; all other locales default to English. Linux checks `LC_ALL`, `LC_MESSAGES`, then `LANG`. Choose Chinese or English in Settings → Appearance → Language; this device preference takes priority over the system language. The current public v1.0.3 release still requires switching to English manually.
+In v1.0.4, the interface follows the system language until you choose a language manually: Chinese locales use Chinese; all other locales default to English. Linux checks `LC_ALL`, `LC_MESSAGES`, then `LANG`. Choose Chinese or English in Settings → Appearance → Language; this device preference takes priority over the system language.
 
 1. Start directly in the host list. Workspace locking is off by default. Enable it in Settings to set a device password of at least **6 characters** and a security question.
 2. Add a host with its address, port, username, and authentication method. You can leave the host password unsaved and enter it when connecting.
@@ -149,7 +149,7 @@ npm run dist:win -- --x64
 npm run dist:linux
 ```
 
-The v1.0.4 development version adds a native OpenSSH transfer check: run `npm run test:sftp-openssh` on macOS/Linux with `sshd` and `ssh-keygen` available. Add `-- --large` to verify uploads, downloads and SHA-256 for a file larger than 4 GiB; reserve at least 13 GiB of temporary space. Tests use loopback networking and temporary configurations and keys without changing system SSH settings. They do not replace validation on other systems, actual sleep/wake or network changes.
+v1.0.4 adds a native OpenSSH transfer check: run `npm run test:sftp-openssh` on macOS/Linux with `sshd` and `ssh-keygen` available. Add `-- --large` to verify uploads, downloads and SHA-256 for a file larger than 4 GiB; reserve at least 13 GiB of temporary space. Tests use loopback networking and temporary configurations and keys without changing system SSH settings. They do not replace validation on other systems, actual sleep/wake or network changes.
 
 Building on the target operating system is recommended. The desktop build workflow runs manually or on `v*` tags, producing Actions artifacts without publishing a Release. Packages go to `dist/`; names include the version, system, architecture, and Windows package type automatically.
 
@@ -157,7 +157,7 @@ Linux builds run on Linux x64, rebuild native modules for Electron and produce A
 
 Desktop checks include `test:ui`, `test:vpn`, `test:sftp`, `test:forwarding`, and `test:terminal-settings`. They use isolated data and require a desktop session and local port access. Run `npm run docs:screenshots` to refresh documentation screenshots and `npm run build:icons` to regenerate platform icons from the official SVG. macOS builds verify deep strict code signatures; this does not constitute Apple notarization.
 
-Jump hosts, SOCKS dynamic forwarding, UDP forwarding, Mosh, serial connections, and team permissions are not implemented. SFTP has no remote editing or permission editing. The v1.0.4 development version adds pause/resume for file and folder uploads/downloads. Name conflicts offer Stop, Skip, Replace or Keep both; matching folders also offer Merge, which keeps destination-only files and overwrites matching regular files. Replacing a folder removes its old contents. Symbolic links cannot be replaced or merged. The current public v1.0.3 release does not include resume or folder replacement/merging. Recursive transfers do not follow symlinks or preserve source permissions and timestamps.
+Jump hosts, SOCKS dynamic forwarding, UDP forwarding, Mosh, serial connections, and team permissions are not implemented. SFTP has no remote editing or permission editing. v1.0.4 adds pause/resume for file and folder uploads/downloads. Name conflicts offer Stop, Skip, Replace or Keep both; matching folders also offer Merge, which keeps destination-only files and overwrites matching regular files. Replacing a folder removes its old contents. Symbolic links cannot be replaced or merged. Recursive transfers do not follow symlinks or preserve source permissions and timestamps.
 
 Both SFTP panes independently sort by name, modification time, type, or size in either direction, with folders first. The footer shows the item count normally, or visible and total counts when filtered. There is no pagination; up to 5,000 entries load at once.
 

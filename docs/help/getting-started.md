@@ -11,13 +11,13 @@
 - Linux：选择 x64 AppImage 或 Debian 包。需要图形桌面和可用的 GNOME Secret Service / KWallet 系统密钥环。
 - 需要旧版时，可在下载弹窗切换发布版本，或进入下载页的历史版本区域。
 
-当前公开下载为 v1.0.3，包含三个系统的安装包；v1.0.4 仍为未发布候选版，请勿通过改文件名或修改下载地址获取。macOS 可按芯片选择 Intel 或 Apple Silicon；Linux 暂不支持 VPN 连接，其他系统差异见对应章节。
+当前版本为 v1.0.4，提供 macOS、Windows 和 Linux 的六种安装包及统一 SHA-256 校验清单。macOS 可按芯片选择 Intel 或 Apple Silicon；Linux 暂不支持 VPN 连接，其他系统差异见对应章节。
 
 ## 完成安装
 
 macOS 打开 DMG，把 Ternest 拖入“应用程序”，再从“应用程序”启动。Windows 安装版运行 Setup.exe 并跟随向导，免安装版直接打开 Portable.exe。
 
-Linux AppImage 下载后执行 `chmod +x Ternest-1.0.3-Linux-x64.AppImage`，再双击或从终端运行；需要系统提供 FUSE 2 支持。Debian/Ubuntu 可在下载目录运行 `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`，之后从应用菜单启动 Ternest。
+Linux AppImage 下载后执行 `chmod +x Ternest-1.0.4-Linux-x64.AppImage`，再双击或从终端运行；需要系统提供 FUSE 2 支持。Debian/Ubuntu 可在下载目录运行 `sudo apt install ./Ternest-1.0.4-Linux-x64.deb`，之后从应用菜单启动 Ternest。
 
 Linux 系统密钥环必须可用且已解锁。应用不会退回明文存储自动解锁凭据；如果提示本机安全存储不可用，先检查桌面会话、密钥环和 D-Bus 服务，详见常见问题。
 
@@ -25,7 +25,7 @@ Linux 系统密钥环必须可用且已解锁。应用不会退回明文存储�
 
 ## 首次使用
 
-v1.0.4 开发版默认跟随系统语言：中文区域（含 `zh-CN`、`zh-TW` 等）使用中文，其他区域或无法识别时使用英文。Linux 按 `LC_ALL → LC_MESSAGES → LANG` 判断，均未设置时使用系统首选语言；`C`、`POSIX` 环境使用英文。macOS 和 Windows 使用系统首选语言。可在“设置 → 外观 → 语言”选择中文或 English，手动选择仅保存在本机，重启及系统语言变化后仍优先使用；当前公开 v1.0.3 需要手动切换英文。
+v1.0.4 默认跟随系统语言：中文区域（含 `zh-CN`、`zh-TW` 等）使用中文，其他区域或无法识别时使用英文。Linux 按 `LC_ALL → LC_MESSAGES → LANG` 判断，均未设置时使用系统首选语言；`C`、`POSIX` 环境使用英文。macOS 和 Windows 使用系统首选语言。可在“设置 → 外观 → 语言”选择中文或 English，手动选择仅保存在本机，重启及系统语言变化后仍优先使用。
 
 首次启动直接进入所有主机页面，资料在本机保存。需要访问保护时，在设置 → 锁定工作台开启开关，再设置解锁口令和必填密保。密保从预设问题选择，答案只需非空。需要备份时，在资源备份开启自动备份，再设置独立备份加密口令。
 

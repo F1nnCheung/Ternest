@@ -1,8 +1,8 @@
 # 更新记录
 
-## 1.0.4（候选版，未发布）
+## 1.0.4
 
-计划提供 macOS Intel/Apple Silicon DMG、Windows x64 安装版/免安装版、Linux x64 AppImage/deb 及统一校验清单。2026-12-17 原生验证候选均从固定提交 `ab5cb91` 在对应目标系统构建，已核验源码、架构、完整性及统一校验清单；两种 macOS 架构的自动回归及包内 SFTP 恢复通过，仍未正式发布。最终附件须从包含发布资料的同一最终提交构建并另行核验，不复用旧提交安装包。平台验证范围与暂缓项见 [候选发布说明](docs/releases/1.0.4.md)和[验证说明](docs/verification.md)。
+提供 macOS Intel/Apple Silicon DMG、Windows x64 安装版/免安装版、Linux x64 AppImage/deb 及统一校验清单。六包从包含发布资料的同一最终提交在对应目标系统构建，来源及校验值以 Release 附件记录为准。Apple Silicon 用户实机验收已豁免；Linux 正常桌面默认沙箱/FUSE、Windows WireGuard 真实连接仍未验证，维护者已明确批准本次按此范围发布，不记为通过。平台验证基线及限制见 [发布说明](docs/releases/1.0.4.md)和[验证说明](docs/verification.md)。
 
 - 修复终端底部被操作记录截住的问题：终端行列按实际内容区域计算，操作记录展开/收起、换行或窗口缩放后自动重新适配，保留 Vim 等全屏程序的底部命令行。
 - 修复 VPN 授权终端调整尺寸与工作台锁定同时发生时的迟到回调错误；已销毁、替换或移除的终端不再接收该回调。

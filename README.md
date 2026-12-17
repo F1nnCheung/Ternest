@@ -29,16 +29,16 @@ Ternest 是本地优先的 SSH 与 SFTP 桌面工作台，将远程终端、本�
 
 ## 安装与下载
 
-当前版本：**v1.0.3**，提供 macOS、Windows 和 Linux 安装包。
+当前版本：**v1.0.4**，提供 macOS、Windows 和 Linux 安装包。
 
 | 系统与芯片 | 安装包名称 |
 | --- | --- |
-| macOS Intel（x64） | [Ternest-1.0.3-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-x64.dmg) |
-| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.3-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-macOS-arm64.dmg) |
-| Windows x64 安装版 | [Ternest-1.0.3-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Setup.exe) |
-| Windows x64 免安装版 | [Ternest-1.0.3-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Windows-x64-Portable.exe) |
-| Linux x64 AppImage | [Ternest-1.0.3-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.AppImage) |
-| Linux x64 Debian / Ubuntu | [Ternest-1.0.3-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.3/Ternest-1.0.3-Linux-x64.deb) |
+| macOS Intel（x64） | [Ternest-1.0.4-macOS-x64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-macOS-x64.dmg) |
+| macOS Apple Silicon（M 系列，arm64） | [Ternest-1.0.4-macOS-arm64.dmg](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-macOS-arm64.dmg) |
+| Windows x64 安装版 | [Ternest-1.0.4-Windows-x64-Setup.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Windows-x64-Setup.exe) |
+| Windows x64 免安装版 | [Ternest-1.0.4-Windows-x64-Portable.exe](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Windows-x64-Portable.exe) |
+| Linux x64 AppImage | [Ternest-1.0.4-Linux-x64.AppImage](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Linux-x64.AppImage) |
+| Linux x64 Debian / Ubuntu | [Ternest-1.0.4-Linux-x64.deb](https://github.com/F1nnCheung/Ternest/releases/download/v1.0.4/Ternest-1.0.4-Linux-x64.deb) |
 
 从 [最新正式版本](https://github.com/F1nnCheung/Ternest/releases/latest) 下载安装包，历史版本见 [GitHub Releases](https://github.com/F1nnCheung/Ternest/releases)。可下载同页的 `SHA256SUMS.txt` 核对文件完整性。主仓库不提交安装包。
 
@@ -46,21 +46,21 @@ macOS：打开 DMG，将应用拖入“应用程序”。当前安装包采用 a
 
 Windows：`Setup.exe` 提供安装向导，`Portable.exe` 可直接运行；当前包未进行代码签名。Apple Silicon 与 Windows 的实际运行验证范围见 [验证说明](docs/verification.md)。
 
-Linux：提供 x64 AppImage 和 Debian 包，需要图形桌面及可用的系统密钥环（GNOME Secret Service 或 KWallet）。AppImage 赋予执行权限后运行，需 FUSE 2 支持；Debian/Ubuntu 可使用 `sudo apt install ./Ternest-1.0.3-Linux-x64.deb`。系统安全存储不可用时，应用拒绝以明文方式保存自动解锁凭据。Linux 暂不支持 VPN 连接。
+Linux：提供 x64 AppImage 和 Debian 包，需要图形桌面及可用的系统密钥环（GNOME Secret Service 或 KWallet）。AppImage 赋予执行权限后运行，需 FUSE 2 支持；Debian/Ubuntu 可使用 `sudo apt install ./Ternest-1.0.4-Linux-x64.deb`。系统安全存储不可用时，应用拒绝以明文方式保存自动解锁凭据。Linux 暂不支持 VPN 连接。
 
-## v1.0.4 候选版：连接恢复与文件传输（未发布）
+## v1.0.4：连接恢复与文件传输
 
-SSH 网络故障后保留页签并在 60 秒内尝试自动重连，源和目标未变化的 SFTP 文件、文件夹校验后自动续传。超时关闭页签、取消未完成操作，之后联网不自动恢复；主动退出或手动关闭立即结束。终端命令和其他文件操作不自动重放，已完成的更改不回滚。锁定撤销重连；离线时远端临时内容可能需手动清理。此行为尚未发布，旧本地安装包也不包含。详见[会话恢复](docs/help/hosts.md)。
+SSH 网络故障后保留页签并在 60 秒内尝试自动重连，源和目标未变化的 SFTP 文件、文件夹校验后自动续传。超时关闭页签、取消未完成操作，之后联网不自动恢复；主动退出或手动关闭立即结束。终端命令和其他文件操作不自动重放，已完成的更改不回滚。锁定撤销重连；离线时远端临时内容可能需手动清理。详见[会话恢复](docs/help/hosts.md)。
 
-SSH 终端支持服务器端 lrzsz 的 `rz` 上传与 `sz` 下载；文件和文件夹也可拖入终端，直接通过 SFTP 上传至终端当前目录，无目录确认弹窗；同名文件和文件夹仍弹出冲突处理选项。三种操作均在终端下方显示进度和结果记录，并与 SFTP 页面共用；面板最多展示最新 3 条的高度，向下滚动可查看更早记录。服务器需自行提供 lrzsz；ZMODEM 仅支持普通文件，单文件小于 4 GiB，不支持协议续传。详见[终端使用说明](docs/help/hosts.md)。此功能尚未发布，公开下载仍为 v1.0.3。
+SSH 终端支持服务器端 lrzsz 的 `rz` 上传与 `sz` 下载；文件和文件夹也可拖入终端，直接通过 SFTP 上传至终端当前目录，无目录确认弹窗；同名文件和文件夹仍弹出冲突处理选项。三种操作均在终端下方显示进度和结果记录，并与 SFTP 页面共用；面板最多展示最新 3 条的高度，向下滚动可查看更早记录。服务器需自行提供 lrzsz；ZMODEM 仅支持普通文件，单文件小于 4 GiB，不支持协议续传。详见[终端使用说明](docs/help/hosts.md)。
 
-候选版还改进了文件夹上传、递归删除及取消响应；同名文件夹支持替换或合并，目标变化时重新确认。修复 macOS VPN 管理员密码按 Enter 提交及 OpenVPN 等待凭据时无法断开的问题。详细变化、六包计划和验证限制见 [v1.0.4 候选发布说明](docs/releases/1.0.4.md)。
+v1.0.4 还改进了文件夹上传、递归删除及取消响应；同名文件夹支持替换或合并，目标变化时重新确认。修复 macOS VPN 管理员密码按 Enter 提交及 OpenVPN 等待凭据时无法断开的问题。详细变化、六种安装包和验证限制见 [v1.0.4 发布说明](docs/releases/1.0.4.md)。
 
-2026-12-17 原生候选已在对应目标系统完成六包构建，核对源码、版本、架构、完整性及统一校验清单；两种 macOS 架构的自动回归和包内 SFTP 恢复、Intel 映像内 Vim 布局、Windows 原生 CI 及 Linux 包内原生 Shell 检查通过。此前 Windows 安装/免安装启动、OpenVPN/DNS、卸载和真实网卡恢复，以及 Linux 容器 GUI/真实 GNOME 密钥环结果，保留各自旧候选范围。Apple Silicon 用户实机验收已豁免；Linux 正常桌面默认沙箱/FUSE 和 Windows WireGuard 真实连接暂缓。详细范围见[候选发布说明](docs/releases/1.0.4.md)，自动测试不代表全部平台实机验收通过。
+2026-12-17 原生候选已在对应目标系统完成六包构建，核对源码、版本、架构、完整性及统一校验清单；两种 macOS 架构的自动回归和包内 SFTP 恢复、Intel 映像内 Vim 布局、Windows 原生 CI 及 Linux 包内原生 Shell 检查通过。此前 Windows 安装/免安装启动、OpenVPN/DNS、卸载和真实网卡恢复，以及 Linux 容器 GUI/真实 GNOME 密钥环结果，保留各自旧候选范围。Apple Silicon 用户实机验收已豁免；Linux 正常桌面默认沙箱/FUSE 和 Windows WireGuard 真实连接仍未验证；维护者已明确批准本次按此范围发布，不将这两项记为通过。详细范围见[发布说明](docs/releases/1.0.4.md)，自动测试不代表全部平台实机验收通过。
 
 ## 开始使用
 
-v1.0.4 开发版在未手动选择语言时跟随系统：中文环境使用中文，其他环境默认英文；Linux 优先读取 `LC_ALL`、`LC_MESSAGES`、`LANG`。可在“设置 → 外观 → 语言”手动选择，选择仅保存在本机并优先于系统语言。当前公开 v1.0.3 仍需手动切换英文。
+v1.0.4 在未手动选择语言时跟随系统：中文环境使用中文，其他环境默认英文；Linux 优先读取 `LC_ALL`、`LC_MESSAGES`、`LANG`。可在“设置 → 外观 → 语言”手动选择，选择仅保存在本机并优先于系统语言。
 
 1. 首次启动直接进入主机列表。工作台锁定默认关闭；需要时在设置开启，并设置至少 **6 个字符**的解锁口令及密保。
 2. 新建主机，填写地址、端口、用户名及认证方式。主机密码可不保存，在连接时输入。
@@ -149,7 +149,7 @@ npm run dist:win -- --x64
 npm run dist:linux
 ```
 
-v1.0.4 开发版新增真实 OpenSSH 传输检查：在具备 `sshd` 和 `ssh-keygen` 的 macOS/Linux 上运行 `npm run test:sftp-openssh`；增加 `-- --large` 可验证实际超过 4 GiB 文件的上传、下载和 SHA-256，需预留至少 13 GiB 临时空间。测试使用本机回环地址、临时配置与密钥；不修改系统 SSH 配置，也不代替其他系统、实际休眠及网络切换验证。
+v1.0.4 新增真实 OpenSSH 传输检查：在具备 `sshd` 和 `ssh-keygen` 的 macOS/Linux 上运行 `npm run test:sftp-openssh`；增加 `-- --large` 可验证实际超过 4 GiB 文件的上传、下载和 SHA-256，需预留至少 13 GiB 临时空间。测试使用本机回环地址、临时配置与密钥；不修改系统 SSH 配置，也不代替其他系统、实际休眠及网络切换验证。
 
 建议在目标系统构建。桌面构建工作流支持手动运行或推送 `v*` 标签，产物保存为 Actions 附件，不自动发布 Release。安装包位于 `dist/`，名称自动包含版本、系统、架构及 Windows 包类型。
 
@@ -157,7 +157,7 @@ Linux 构建在 Linux x64 上重新编译 Electron 原生依赖，输出 AppImag
 
 桌面专项包括 `test:ui`、`test:vpn`、`test:sftp`、`test:forwarding`、`test:terminal-settings` 等，使用隔离数据，需要桌面会话及本机端口权限。更新文档截图运行 `npm run docs:screenshots`；从正式 SVG 重新生成平台图标运行 `npm run build:icons`。macOS 构建会校验深度严格签名；此检查不等于 Apple 公证。
 
-当前尚未实现跳板机、SOCKS 动态转发、UDP 转发、Mosh、串口或团队权限。SFTP 尚不支持远程编辑和权限编辑。v1.0.4 开发版支持文件及文件夹上传/下载暂停与断点续传；同名项目可停止、跳过、替换或保留副本，同名文件夹还可合并（保留目标独有文件，覆盖同名普通文件）。替换文件夹会移除目标原有内容，符号链接不支持替换或合并。当前公开 v1.0.3 尚无续传及文件夹替换/合并。不递归跟随符号链接，传输不保留源权限和时间。
+当前尚未实现跳板机、SOCKS 动态转发、UDP 转发、Mosh、串口或团队权限。SFTP 尚不支持远程编辑和权限编辑。v1.0.4 支持文件及文件夹上传/下载暂停与断点续传；同名项目可停止、跳过、替换或保留副本，同名文件夹还可合并（保留目标独有文件，覆盖同名普通文件）。替换文件夹会移除目标原有内容，符号链接不支持替换或合并。不递归跟随符号链接，传输不保留源权限和时间。
 
 SFTP 两侧分别支持按名称、更新时间、文件类型和大小升降序排序，文件夹优先。底部平时显示项目数，存在筛选时显示可见数和目录总数；当前没有分页，一次最多加载 5000 项。
 
