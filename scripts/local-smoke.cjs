@@ -52,14 +52,31 @@ async function main() {
       await type("test -t 0 && printf 'TERNEST_%s\\n' PTY_OK");
       await expect.poll(contents).toContain('TERNEST_PTY_OK');
     }
-    const before = await page.evaluate(() => state.sessions.get(state.activeSession).terminal.cols);
+    async function fittedDimensions() {
+      await page.evaluate(() => document.fonts.ready);
+      await expect.poll(() => page.evaluate(() => {
+        const { terminal, fit } = state.sessions.get(state.activeSession);
+        const expected = fit.proposeDimensions();
+        return Boolean(expected && terminal.cols === expected.cols && terminal.rows === expected.rows);
+      })).toBe(true);
+      return page.evaluate(() => {
+        const { cols, rows } = state.sessions.get(state.activeSession).terminal;
+        return { cols, rows };
+      });
+    }
+    const before = await fittedDimensions();
     const windowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 700));
-    await expect.poll(() => page.evaluate(() => state.sessions.get(state.activeSession).terminal.cols)).toBeLessThan(before);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1000);
+    const smaller = await fittedDimensions();
+    expect(smaller.cols).toBeLessThan(before.cols);
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), windowSize);
     if (!isWindows) {
-      await expect.poll(() => page.evaluate(() => state.sessions.get(state.activeSession).terminal.cols)).toBe(before);
-      const dimensions = await page.evaluate(() => ({ rows: state.sessions.get(state.activeSession).terminal.rows, cols: state.sessions.get(state.activeSession).terminal.cols }));
+      await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual(windowSize);
+      // Check the restored viewport against current font metrics instead of a
+      // startup column count whose font metrics may still be settling.
+      const dimensions = await fittedDimensions();
+      expect(dimensions.cols).toBeGreaterThan(smaller.cols);
       await type("printf 'TERNEST_SIZE_'; stty size");
       await expect.poll(contents).toContain(`TERNEST_SIZE_${dimensions.rows} ${dimensions.cols}`);
     }

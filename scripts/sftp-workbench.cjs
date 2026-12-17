@@ -258,9 +258,12 @@ async function main() {
     console.log(JSON.stringify({ result: 'passed', checks: ['hidden entries excluded by default', 'independent show/hide and current-folder search', 'four metadata columns without action column', 'local and remote mkdir', 'hover tooltip', 'filtered drag uses correct original entry', 'context menu rename and toolbar download', 'locked operations denied', 'wrong password keeps workspace hidden', 'unlock restores page, host, directories, search and hidden setting without SSH reauthentication', 'narrow window tables retain columns'] }, null, 2));
   } finally {
     releaseReads?.();
+    console.log('SFTP workbench cleanup: closing isolated application');
     if (app) await app.close();
+    console.log('SFTP workbench cleanup: closing loopback server');
     await server.close();
     await fs.rm(root, { recursive: true, force: true });
+    console.log('SFTP workbench cleanup: complete');
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

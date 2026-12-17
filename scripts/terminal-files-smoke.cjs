@@ -13,11 +13,11 @@ async function main() {
   const local = path.join(root, 'local'), downloads = path.join(root, 'downloads');
   await fs.mkdir(local); await fs.mkdir(downloads);
   const server = await startSftpServer({ interactiveShell: '/bin/bash', binaryShell: true, beforeWrite: async () => new Promise(resolve => setTimeout(resolve, 10)) });
-  let app;
+  let app, page;
   const errors = [];
   try {
     app = await electron.launch({ executablePath: process.env.TERNEST_TEST_EXECUTABLE || undefined, args: process.env.TERNEST_TEST_EXECUTABLE ? [`--data-dir=${path.join(root, 'profile')}`] : [path.join(__dirname, 'electron-test.cjs')], env: { ...process.env, TERNEST_TEST_PROFILE: path.join(root, 'profile') }, timeout: 60000 });
-    const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
+    page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
     await page.waitForSelector('#content > *');
     await page.evaluate(() => window.ternestI18n.set('zh-CN'));
     const call = async (action, payload) => {
@@ -129,7 +129,18 @@ async function main() {
     await page.screenshot({ path: path.join(__dirname, '../artifacts/terminal-files-three-records.png'), scale: 'css' });
     expect(errors).toEqual([]);
     console.log(JSON.stringify({ result: 'passed', checks: ['real lrz/sz over binary SSH PTY with byte-for-byte integrity', 'native file/folder selection responses', 'terminal file drop uploads directly into the changed current directory without a directory dialog', 'file and folder name collisions still show Replace/Keep both/Merge/Skip choices', 'no fallback upload into the SSH home directory', 'shell metacharacters in filenames never execute', 'upload/download progress and completed records persist below terminal and SFTP', 'latest three records set viewport height; older records remain scrollable in terminal and SFTP', 'English 740px operation panel'] }, null, 2));
-  } finally { if (app) await app.close(); await server.close(); await fs.rm(root, { recursive: true, force: true }); }
+  } catch (error) {
+    const files = await Promise.all((await fs.readdir(downloads)).map(async name => ({ name, bytes: (await fs.stat(path.join(downloads, name))).size })));
+    const progress = await page?.locator('#terminal-file-progress').textContent().catch(() => null);
+    console.error(JSON.stringify({ diagnostic: 'terminal file transfer failed', errors, files, progress }));
+    throw error;
+  } finally {
+    console.log('Terminal files cleanup: closing isolated application');
+    if (app) await app.close();
+    console.log('Terminal files cleanup: closing loopback server');
+    await server.close(); await fs.rm(root, { recursive: true, force: true });
+    console.log('Terminal files cleanup: complete');
+  }
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

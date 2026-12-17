@@ -8,6 +8,9 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { TerminalZmodem } = require('../lib/terminal-zmodem.cjs');
 const { Header } = require('zmodem.js/src/zheader');
+const { Subpacket } = require('zmodem.js/src/zsubpacket');
+const { ZDLE } = require('zmodem.js/src/zdle');
+const { ENCODELIB } = require('zmodem.js/src/encode');
 
 const lrz = process.env.TERNEST_TEST_RZ || path.resolve('.tools/lrzsz-0.12.20/src/lrz');
 const lsz = process.env.TERNEST_TEST_SZ || path.resolve('.tools/lrzsz-0.12.20/src/lsz');
@@ -71,6 +74,51 @@ test('ZMODEM receive failure leaves no final file or temporary data', async cont
   await assert.rejects(terminal.receiveFile(op, { get_details: () => ({ name: 'incomplete.bin', size: 10 }), accept: async ({ on_input }) => { on_input([1, 2, 3]); } }), /大小不匹配/);
   assert.deepEqual(await fs.readdir(root), []);
   terminal.operation = null; terminal.close();
+});
+
+test('segmented ZMODEM downloads acknowledge frame endings and accept the next data header', async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-zmodem-frames-'));
+  const sent = [];
+  const updates = [];
+  const terminal = new TerminalZmodem({ toTerminal() {}, write: bytes => sent.push(bytes), chooseDownload: async () => root, notify: update => updates.push(update) });
+  context.after(async () => { terminal.close(); await terminal.operation?.done; await fs.rm(root, { recursive: true, force: true }); });
+  async function expectHeader(name, offset) {
+    const expected = offset === undefined ? null : Buffer.from(Header.build(name, name === 'ZACK' ? ENCODELIB.pack_u32_le(offset) : offset).to_hex());
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (sent.some(bytes => expected ? bytes.equals(expected) : Header.parse_hex([...bytes])?.NAME === name)) return;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.fail(`Peer is waiting for ${name} at offset ${offset}`);
+  }
+  const encoder = new ZDLE({ escape_ctrl_chars: true });
+  const header = (name, ...args) => Header.build(name, ...args).to_binary32(encoder);
+  const packet = (bytes, ending) => Subpacket.build([...bytes], ending).encode32(encoder);
+  const feed = bytes => {
+    // A header, its payload and CRC may arrive in different SSH chunks.
+    for (let offset = 0; offset < bytes.length; offset += 13) terminal.feed(Buffer.from(bytes.slice(offset, offset + 13)));
+  };
+  terminal.feed(Buffer.from(Header.build('ZRQINIT').to_hex()));
+  const operation = terminal.operation;
+  await expectHeader('ZRINIT');
+  const chunks = [Buffer.from([0, 0x18, 0x11, 0x13, 0xff]), Buffer.from('second frame'), Buffer.from('streaming frame'), Buffer.from('last bytes')];
+  const bytes = Buffer.concat(chunks);
+  feed([...header('ZFILE'), ...packet(Buffer.from(`segmented.bin\0${bytes.length} 0 100600 0 1 ${bytes.length}\0`), 'end_ack')]);
+  await expectHeader('ZRPOS', 0);
+  feed([...header('ZDATA', 0), ...packet(chunks[0], 'end_ack')]);
+  await expectHeader('ZACK', chunks[0].length);
+  feed([...header('ZDATA', chunks[0].length), ...packet(chunks[1], 'end_ack')]);
+  await expectHeader('ZACK', chunks[0].length + chunks[1].length);
+  feed([...header('ZDATA', chunks[0].length + chunks[1].length), ...packet(chunks[2], 'no_end_ack')]);
+  await expectHeader('ZACK', bytes.length - chunks[3].length);
+  feed([...packet(chunks[3], 'end_no_ack'), ...header('ZEOF', bytes.length)]);
+  feed(header('ZFIN'));
+  terminal.feed(Buffer.from('OO'));
+  await operation.done;
+  assert.equal(updates.at(-1).state, 'completed', JSON.stringify(updates.at(-1)));
+  assert.equal(updates.at(-1).bytes, bytes.length);
+  assert.deepEqual(await fs.readFile(path.join(root, 'segmented.bin')), bytes);
+  const acknowledgments = sent.filter(bytes => Header.parse_hex([...bytes])?.NAME === 'ZACK');
+  assert.equal(acknowledgments.length, 3, 'Each requested acknowledgment is sent once');
 });
 
 for (const direction of ['upload', 'download']) {
