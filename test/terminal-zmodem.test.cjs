@@ -128,6 +128,8 @@ test('ZMODEM end handshake preserves trailing shell output for coalesced and spl
     [Buffer.concat([finish, Buffer.from('OO'), prompt])],
     [finish, Buffer.concat([Buffer.from('OO'), prompt])],
     [Buffer.concat([finish, Buffer.from('O')]), Buffer.concat([Buffer.from('O'), prompt])],
+    [Buffer.concat([finish, prompt])],
+    [finish, prompt],
   ];
   for (const chunks of endings) {
     const output = [];
@@ -147,6 +149,26 @@ test('ZMODEM end handshake preserves trailing shell output for coalesced and spl
       assert.deepEqual(Buffer.concat(output), prompt, 'Only post-handshake shell output reaches the terminal');
     } finally { terminal.close(); await operation.done; }
   }
+});
+
+for (const partial of ['', 'O']) test(`ZMODEM finishes after a brief wait with optional marker ${JSON.stringify(partial)}`, { timeout: 5000 }, async () => {
+  const output = []; const updates = [];
+  const terminal = new TerminalZmodem({ toTerminal: bytes => output.push(bytes), write() {}, chooseDownload: async () => os.tmpdir(), notify: update => updates.push(update) });
+  terminal.feed(Buffer.from(Header.build('ZRQINIT').to_hex()));
+  const operation = terminal.operation;
+  try {
+    for (let attempt = 0; attempt < 100 && !operation.session._next_header_handler; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert(operation.session._next_header_handler);
+    output.length = 0;
+    terminal.feed(Buffer.from(Header.build('ZFIN').to_hex()));
+    if (partial) terminal.feed(Buffer.from(partial));
+    assert.equal(operation.ended, undefined, 'Receiver waits briefly for OO');
+    await operation.done;
+    assert.equal(updates.at(-1).state, 'completed');
+    const prompt = Buffer.from('PROMPT> ');
+    terminal.feed(prompt);
+    assert.deepEqual(Buffer.concat(output), Buffer.concat([Buffer.from(partial), prompt]));
+  } finally { terminal.close(); await operation.done; }
 });
 
 for (const direction of ['upload', 'download']) {
