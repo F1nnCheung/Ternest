@@ -63,15 +63,27 @@ async function main() {
     await page.locator('.local-terminal-panel').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(__dirname, '../artifacts/terminal-settings.png'), scale: 'css' });
     await page.locator(`#workspace-tabs [data-id="${firstId}"][role=tab]`).click();
-    await page.evaluate(() => new Promise(resolve => state.sessions.get(state.activeSession).terminal.write('\r\nFONT CHECK: 中文 base  \uf179  \uf115  \ue0b0  \ue0b2\r\n', resolve)));
+    await type(windows ? "Write-Output 'FONT CHECK: 中文 base  \uf179  \uf115  \ue0b0  \ue0b2'" : "printf '%s\\n' 'FONT CHECK: 中文 base  \uf179  \uf115  \ue0b0  \ue0b2'");
+    await expect.poll(text).toContain('FONT CHECK: 中文 base');
     await page.screenshot({ path: path.join(__dirname, '../artifacts/terminal-font-glyphs.png'), scale: 'css' });
     await type(windows ? "Write-Output ('TERM_EXISTING_' + $env:TERM + '_END')" : "printf 'TERM_EXISTING_%s_END\\n' \"$TERM\"");
     await expect.poll(text).toContain('TERM_EXISTING_xterm-256color_END');
-    await page.evaluate(() => { const terminal = state.sessions.get(state.activeSession).terminal; terminal.write('\r\nCLIPBOARD_SELECTION_TEST\r\n', () => { for (let index = 0; index < terminal.buffer.active.length; index++) { const line = terminal.buffer.active.getLine(index)?.translateToString(true); const column = line?.indexOf('CLIPBOARD_SELECTION_TEST') ?? -1; if (column >= 0) { terminal.select(column, index, 'CLIPBOARD_SELECTION_TEST'.length); break; } } }); });
+    await type(windows ? "Write-Output ('CLIPBOARD_' + 'SELECTION_TEST')" : "printf 'CLIPBOARD_%s\\n' SELECTION_TEST");
+    await expect.poll(text).toContain('CLIPBOARD_SELECTION_TEST');
+    await page.evaluate(() => { const terminal = state.sessions.get(state.activeSession).terminal; for (let index = 0; index < terminal.buffer.active.length; index++) { const line = terminal.buffer.active.getLine(index)?.translateToString(true); const column = line?.indexOf('CLIPBOARD_SELECTION_TEST') ?? -1; if (column >= 0) { terminal.select(column, index, 'CLIPBOARD_SELECTION_TEST'.length); break; } } });
     await expect.poll(() => app.evaluate(() => global.testLocalClipboard)).toBe('CLIPBOARD_SELECTION_TEST');
-    await app.evaluate(() => { global.testLocalClipboard = 'PASTE_WITHOUT_EXECUTION'; });
+    const pastedCommand = windows ? "Write-Output ('PASTE_' + 'EXECUTED')" : "printf 'PASTE_%s\\n' EXECUTED";
+    await page.evaluate(() => { window.testPasteData = ''; window.testPasteListener = state.sessions.get(state.activeSession).terminal.onData(data => { window.testPasteData += data; }); });
+    await app.evaluate((_, value) => { global.testLocalClipboard = value; }, pastedCommand);
     await page.locator('.terminal-container').dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
-    await expect.poll(text).toContain('PASTE_WITHOUT_EXECUTION');
+    // Verify the actual input rather than echoed glyphs: a long CI host prompt
+    // may wrap or redraw the pasted command across several screen rows.
+    await expect.poll(() => page.evaluate(() => window.testPasteData)).toContain(pastedCommand);
+    expect(await page.evaluate(() => window.testPasteData)).not.toMatch(/[\r\n]/);
+    await page.evaluate(() => { window.testPasteListener.dispose(); delete window.testPasteListener; });
+    expect(await text()).not.toContain('PASTE_EXECUTED');
+    await page.locator('.xterm-helper-textarea').focus(); await page.keyboard.press('Enter');
+    await expect.poll(text).toContain('PASTE_EXECUTED');
     await page.locator('.xterm-helper-textarea').focus(); await page.keyboard.press('Control+C');
     await type(windows ? "[Console]::Write([char]7); Write-Output ('BELL_' + 'DONE')" : "printf '\\aBELL_%s\\n' DONE");
     await expect.poll(() => app.evaluate(() => global.testLocalBells)).toBe(1);

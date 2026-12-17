@@ -121,6 +121,34 @@ test('segmented ZMODEM downloads acknowledge frame endings and accept the next d
   assert.equal(acknowledgments.length, 3, 'Each requested acknowledgment is sent once');
 });
 
+test('ZMODEM end handshake preserves trailing shell output for coalesced and split OO bytes', async () => {
+  const finish = Buffer.from(Header.build('ZFIN').to_hex());
+  const prompt = Buffer.from('\x1b]777;ternest;fixture;prompt;L2hvbWU=\x07PROMPT> ');
+  const endings = [
+    [Buffer.concat([finish, Buffer.from('OO'), prompt])],
+    [finish, Buffer.concat([Buffer.from('OO'), prompt])],
+    [Buffer.concat([finish, Buffer.from('O')]), Buffer.concat([Buffer.from('O'), prompt])],
+  ];
+  for (const chunks of endings) {
+    const output = [];
+    const updates = [];
+    const terminal = new TerminalZmodem({ toTerminal: bytes => output.push(bytes), write() {}, chooseDownload: async () => os.tmpdir(), notify: update => updates.push(update) });
+    terminal.feed(Buffer.from(Header.build('ZRQINIT').to_hex()));
+    const operation = terminal.operation;
+    try {
+      // run() first chooses and resolves the download directory, then start()
+      // publishes ZRINIT. No offer or filesystem write is needed for this case.
+      for (let attempt = 0; attempt < 100 && !operation.session._next_header_handler; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
+      assert(operation.session._next_header_handler, 'Receiver starts before peer finishes');
+      output.length = 0;
+      for (const chunk of chunks) terminal.feed(chunk);
+      await operation.done;
+      assert.equal(updates.at(-1).state, 'completed', JSON.stringify(updates.at(-1)));
+      assert.deepEqual(Buffer.concat(output), prompt, 'Only post-handshake shell output reaches the terminal');
+    } finally { terminal.close(); await operation.done; }
+  }
+});
+
 for (const direction of ['upload', 'download']) {
   test(`real lrzsz ${direction} preserves binary bytes, empty files and collision copies`, { timeout: 30000, skip: !native }, async context => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ternest-zmodem-'));
