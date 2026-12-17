@@ -56,7 +56,7 @@ SSH 终端支持服务器端 lrzsz 的 `rz` 上传与 `sz` 下载；文件和文
 
 候选版还改进了文件夹上传、递归删除及取消响应；同名文件夹支持替换或合并，目标变化时重新确认。修复 macOS VPN 管理员密码按 Enter 提交及 OpenVPN 等待凭据时无法断开的问题。详细变化、六包计划和验证限制见 [v1.0.4 候选发布说明](docs/releases/1.0.4.md)。
 
-2026-12-16 新候选已核对六包源码、版本、架构及完整性；Intel 映像内 Vim 布局、新 Windows 解包应用的 GUI/原生 PowerShell、Linux 包内原生 Shell 检查通过。此前 Windows 安装/免安装启动、OpenVPN/DNS、卸载和真实网卡恢复，以及 Linux 容器 GUI/真实 GNOME 密钥环结果，仅适用于各自旧候选，未在新包全部复测。Apple Silicon 实机验收由用户豁免；Linux 默认沙箱/FUSE 和 Windows WireGuard 真实连接暂缓。详细范围见[候选发布说明](docs/releases/1.0.4.md)，不代表全部平台端到端通过。
+2026-12-17 原生候选已在对应目标系统完成六包构建，核对源码、版本、架构、完整性及统一校验清单；两种 macOS 架构的自动回归和包内 SFTP 恢复、Intel 映像内 Vim 布局、Windows 原生 CI 及 Linux 包内原生 Shell 检查通过。此前 Windows 安装/免安装启动、OpenVPN/DNS、卸载和真实网卡恢复，以及 Linux 容器 GUI/真实 GNOME 密钥环结果，保留各自旧候选范围。Apple Silicon 用户实机验收已豁免；Linux 正常桌面默认沙箱/FUSE 和 Windows WireGuard 真实连接暂缓。详细范围见[候选发布说明](docs/releases/1.0.4.md)，自动测试不代表全部平台实机验收通过。
 
 ## 开始使用
 
