@@ -2,6 +2,11 @@ name: Build desktop apps
 
 on:
   workflow_dispatch:
+    inputs:
+      diagnostics:
+        description: Run isolated macOS transfer diagnostics without building release packages
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 
@@ -10,6 +15,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.diagnostics }}
     strategy:
       fail-fast: false
       matrix:
@@ -98,3 +104,31 @@ jobs:
             dist/*.exe
             dist/*.dmg
             dist/*.zip
+  diagnose:
+    if: ${{ inputs.diagnostics }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: brew list lrzsz >/dev/null 2>&1 || brew install lrzsz
+      - name: Check workbench shutdown
+        run: npm run test:workbench
+        timeout-minutes: 3
+      - name: Check real terminal transfers
+        if: ${{ !cancelled() }}
+        run: |
+          for attempt in 1 2 3; do
+            echo "Isolated terminal transfer round $attempt"
+            TERNEST_TEST_RZ="$(command -v rz)" TERNEST_TEST_SZ="$(command -v sz)" npm run test:terminal-files
+          done
+        timeout-minutes: 3
